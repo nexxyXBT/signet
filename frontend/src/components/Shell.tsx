@@ -1,0 +1,210 @@
+import type { ReactNode } from 'react';
+import {
+  SignetMark,
+  VaultIcon,
+  StreamsIcon,
+  PayIcon,
+  ShieldIcon,
+  LockIcon,
+  UnlockIcon,
+  EnclaveIcon,
+} from './Icons';
+import type { SignetSession } from '../lib/signetClient';
+import { ADDRESSES } from '../lib/contracts';
+
+export type NavTab = 'treasury' | 'streams' | 'mypay' | 'solvency';
+
+const NAV_ITEMS: { id: NavTab; label: string; icon: typeof VaultIcon }[] = [
+  { id: 'treasury', label: 'Treasury', icon: VaultIcon },
+  { id: 'streams', label: 'Streams', icon: StreamsIcon },
+  { id: 'mypay', label: 'My Pay', icon: PayIcon },
+  { id: 'solvency', label: 'Solvency', icon: ShieldIcon },
+];
+
+interface ShellProps {
+  activeTab: NavTab;
+  onTabChange: (tab: NavTab) => void;
+  session: SignetSession | null;
+  connecting: boolean;
+  onConnect: () => void;
+  onDisconnect: () => void;
+  sealedAll: boolean;
+  onToggleSealAll: () => void;
+  children: ReactNode;
+}
+
+function shortAddr(addr: string) {
+  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+}
+
+export function Shell({
+  activeTab,
+  onTabChange,
+  session,
+  connecting,
+  onConnect,
+  onDisconnect,
+  sealedAll,
+  onToggleSealAll,
+  children,
+}: ShellProps) {
+  return (
+    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)] flex flex-col md:flex-row">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:justify-between border-r border-[var(--line)] bg-[var(--surface)] px-4 py-6 shrink-0">
+        <div>
+          <div className="flex items-center gap-3 px-2 pb-6">
+            <SignetMark className="h-8 w-8 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-base font-semibold tracking-tight text-[var(--text)]">
+                Signet
+              </div>
+              <div className="text-xs font-mono-num text-[var(--text-muted)]">
+                BSC Testnet Vault
+              </div>
+            </div>
+          </div>
+
+          <nav aria-label="Primary" className="space-y-1.5">
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onTabChange(id)}
+                  className={`btn w-full justify-start px-3 ${
+                    active
+                      ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--line)]'
+                      : 'bg-transparent text-[var(--text-muted)] border border-transparent hover:text-[var(--text)]'
+                  }`}
+                >
+                  <Icon
+                    className={`h-5 w-5 ${
+                      active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                    }`}
+                  />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Enclave Status */}
+        <div className="well p-3.5 text-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-2 font-medium text-[var(--text)]">
+              <EnclaveIcon className="h-4 w-4 text-[var(--text-muted)]" />
+              FHE Enclave
+            </span>
+            <span className="font-mono-num text-[var(--ok)]">Online</span>
+          </div>
+          <div className="font-mono-num text-[var(--text-muted)] space-y-1">
+            <div className="flex justify-between">
+              <span>Vault</span>
+              <span className="text-[var(--text)]">{shortAddr(ADDRESSES.signetVault)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Wallet</span>
+              <span className="text-[var(--text)]">
+                {session ? shortAddr(session.address) : 'Read-only'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-0">
+        <header className="sticky top-0 z-20 bg-[var(--bg)] border-b border-[var(--line)] px-4 md:px-8 py-4">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <SignetMark className="h-7 w-7 md:hidden shrink-0" />
+              <h1 className="text-lg md:text-xl font-semibold tracking-tight text-[var(--text)] truncate">
+                {activeTab === 'treasury' && 'Treasury'}
+                {activeTab === 'streams' && 'Salary Streams'}
+                {activeTab === 'mypay' && 'My Pay'}
+                {activeTab === 'solvency' && 'Runway Solvency'}
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleSealAll}
+                className="btn btn-secondary px-3"
+                aria-pressed={!sealedAll}
+              >
+                {sealedAll ? (
+                  <LockIcon className="h-4 w-4 text-[var(--text-muted)]" />
+                ) : (
+                  <UnlockIcon className="h-4 w-4 text-[var(--accent)]" />
+                )}
+                <span className="hidden sm:inline">
+                  {sealedAll ? 'Sealed' : 'Revealed'}
+                </span>
+              </button>
+
+              {session ? (
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  className="btn btn-secondary font-mono-num text-xs px-3"
+                >
+                  {shortAddr(session.address)}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={connecting}
+                  onClick={onConnect}
+                  className="btn btn-primary"
+                >
+                  {connecting ? 'Connecting…' : 'Connect Wallet'}
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 md:px-8 py-6 max-w-5xl w-full mx-auto">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Mobile"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--line)] bg-[var(--surface)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onTabChange(id)}
+                className={`flex flex-col items-center justify-center gap-1 min-h-[48px] rounded-[var(--radius-md)] text-xs font-medium cursor-pointer ${
+                  active
+                    ? 'text-[var(--text)] bg-[var(--surface-raised)]'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <Icon
+                  className={`h-5 w-5 ${
+                    active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                  }`}
+                />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

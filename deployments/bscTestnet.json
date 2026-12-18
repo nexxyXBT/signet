@@ -1,0 +1,12 @@
+{
+  "network": "bscTestnet",
+  "chainId": 97,
+  "signetVault": "0x128ae0e3a64e53c2d2d98c4cf575fe079654ed26",
+  "cUSDC": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+  "usdc": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+  "taxEscrow": "0x2196958659e69ef0d980652b03cd7e558514caf9",
+  "owner": "0x2196958659e69ef0d980652b03cd7e558514caf9",
+  "txHash": "0x20675bcdcf53c82953c129b7c9c286451974828af22f48629f287d2baf9975a6",
+  "blockNumber": 148998534,
+  "deployedAt": "2026-12-17T11:59:54.096Z"
+}
