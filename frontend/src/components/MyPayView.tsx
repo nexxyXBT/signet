@@ -56,20 +56,21 @@ export function MyPayView({
   const [positionTag, setPositionTag] = useState<string>('');
   const [balanceHandle, setBalanceHandle] = useState<Hex>(ZERO_HANDLE);
   const [decryptedBalance, setDecryptedBalance] = useState<number | null>(null);
-  const [totalPaystubs, setTotalPaystubs] = useState<bigint>(0n);
   const [paystubs, setPaystubs] = useState<OnChainPaystub[]>([]);
   const [decryptedStubs, setDecryptedStubs] = useState<Record<string, DecryptedPaystub>>({});
   const [decrypting, setDecrypting] = useState(false);
   const [decryptingStubId, setDecryptingStubId] = useState<string | null>(null);
   const [claiming, setClaiming] = useState(false);
 
+  // Clear local decrypted state whenever the connected wallet changes
+  useEffect(() => {
+    setDecryptedBalance(null);
+    setDecryptedStubs({});
+    setPositionTag('');
+  }, [session?.address]);
+
   const refreshPay = useCallback(async () => {
-    const [stubsRes, handleRes, idsRes] = await Promise.allSettled([
-      readClient.readContract({
-        address: ADDRESSES.signetVault,
-        abi: SIGNET_VAULT_ABI,
-        functionName: 'nextPaystubId',
-      }),
+    const [handleRes, idsRes] = await Promise.allSettled([
       session
         ? readClient.readContract({
             address: ADDRESSES.cUsdcMock,
@@ -88,9 +89,6 @@ export function MyPayView({
         : Promise.resolve([] as bigint[]),
     ]);
 
-    if (stubsRes.status === 'fulfilled') {
-      setTotalPaystubs(stubsRes.value as bigint);
-    }
     if (handleRes.status === 'fulfilled') {
       setBalanceHandle(handleRes.value as Hex);
     }
@@ -166,7 +164,7 @@ export function MyPayView({
       return;
     }
     setAcceptingInvite(true);
-    const toastId = toast.loading('Step 1/2: Committing invite hash (anti-front-run)…');
+    const toastId = toast.loading('Step 1/2: Committing invite hash…');
     try {
       const commitment = keccak256(
         encodePacked(['address', 'bytes32'], [session.address, pendingInvite.secret]),
@@ -181,7 +179,7 @@ export function MyPayView({
       });
       await readClient.waitForTransactionReceipt({ hash: commitHash, confirmations: 2 });
 
-      toast.loading('Step 2/2: Revealing secret & binding wallet…', { id: toastId });
+      toast.loading('Step 2/2: Revealing secret and binding wallet…', { id: toastId });
       const hash = await session.walletClient.writeContract({
         address: ADDRESSES.signetVault,
         abi: SIGNET_VAULT_ABI,
@@ -192,7 +190,7 @@ export function MyPayView({
       });
       await readClient.waitForTransactionReceipt({ hash });
       toast.success(
-        `Position "${inviteInfo?.positionTag || '#' + pendingInvite.inviteId}" activated on your wallet`,
+        `Position "${inviteInfo?.positionTag || '#' + pendingInvite.inviteId}" activated`,
         { id: toastId },
       );
       if (inviteInfo?.positionTag) setPositionTag(inviteInfo.positionTag);
@@ -236,7 +234,7 @@ export function MyPayView({
     }
     const key = stub.id.toString();
     setDecryptingStubId(key);
-    const toastId = toast.loading(`Decrypting Paystub #${key}…`);
+    const toastId = toast.loading(`Decrypting paystub #${key}…`);
     try {
       const clear = await decryptHandles(session, [
         { handle: stub.grossAmount, contractAddress: ADDRESSES.signetVault },
@@ -297,206 +295,234 @@ export function MyPayView({
   const showClear = !sealedAll && decryptedBalance !== null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {pendingInvite && (
-        <section className="panel p-6 border border-[var(--accent)]/50 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-mono-num uppercase tracking-wider text-[var(--accent)]">
-                Address-Blind Position Invite · Slot #{pendingInvite.inviteId}
-              </div>
-              <h2 className="text-lg font-semibold text-[var(--text)]">
-                {inviteInfo ? inviteInfo.positionTag : 'Confidential Payroll Slot'}
-              </h2>
-              <p className="text-sm text-[var(--text-muted)] max-w-[62ch]">
-                Accepting binds your connected wallet to this encrypted salary stream and grants you FHE decryption rights. Tip: use a fresh payroll wallet to keep your main address unlinkable on-chain.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {inviteInfo && inviteInfo.status !== 0 ? (
-                <span className="text-xs font-mono-num text-[var(--text-muted)] px-3 py-2 rounded-[var(--radius-md)] border border-[var(--line)]">
-                  {inviteInfo.status === 1 ? 'Already claimed' : 'Invite revoked'}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  disabled={acceptingInvite}
-                  onClick={handleAcceptInvite}
-                  className="btn btn-primary"
-                >
-                  {acceptingInvite ? 'Activating stream…' : 'Accept position & bind wallet'}
-                </button>
-              )}
+        <section className="panel p-4 sm:p-6 space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="text-lg font-semibold text-[var(--text)] text-balance">
+              {inviteInfo
+                ? `${inviteInfo.positionTag} (Slot #${pendingInvite.inviteId})`
+                : `Confidential payroll invite #${pendingInvite.inviteId}`}
+            </h2>
+            <p className="text-sm text-[var(--text-muted)] max-w-[62ch] text-pretty">
+              Accepting binds your connected wallet to this encrypted salary stream via a two-step commit-reveal and grants you local FHE decryption rights.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {inviteInfo && inviteInfo.status !== 0 ? (
+              <span className="text-xs font-mono-num text-[var(--text-muted)] px-3 py-2.5 rounded-[var(--radius-md)] border border-[var(--line)]">
+                {inviteInfo.status === 1 ? 'Already claimed' : 'Invite revoked'}
+              </span>
+            ) : (
               <button
                 type="button"
-                onClick={onClearInvite}
-                className="btn btn-secondary px-3 text-xs"
+                disabled={acceptingInvite}
+                onClick={handleAcceptInvite}
+                className="btn btn-primary min-h-[44px] flex-1 sm:flex-none whitespace-nowrap cursor-pointer"
               >
-                Dismiss
+                {acceptingInvite ? 'Activating stream…' : 'Accept position'}
               </button>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={onClearInvite}
+              className="btn btn-secondary min-h-[44px] px-4 text-sm cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
         </section>
       )}
 
       {positionTag && (
-        <div className="well px-4 py-2.5 flex items-center justify-between text-xs font-mono-num">
-          <span className="text-[var(--text-muted)]">Active Position Tag</span>
-          <span className="text-[var(--accent)] font-semibold">{positionTag}</span>
+        <div className="well px-4 py-3 flex items-center justify-between gap-3 text-sm">
+          <span className="text-[var(--text-muted)] shrink-0">Active position</span>
+          <span className="text-[var(--text)] font-medium truncate min-w-0">
+            {positionTag}
+          </span>
         </div>
       )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <section className="panel p-6 lg:col-span-2 flex flex-col justify-between gap-5">
+        <section className="panel p-4 sm:p-6 lg:col-span-2 flex flex-col justify-between gap-5">
           <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <h2 className="text-base font-semibold text-[var(--text)]">
-                Confidential cUSDC Balance
+                Confidential cUSDC balance
               </h2>
-              <p className="text-sm text-[var(--text-muted)]">
-                Your private ERC-7984 wallet balance on BNB Chain.
+              <p className="text-sm text-[var(--text-muted)] text-pretty">
+                Private ERC-7984 balance held by your wallet on BNB Chain.
               </p>
             </div>
             <button
               type="button"
               onClick={refreshPay}
-              className="btn btn-secondary px-3"
+              className="btn btn-secondary min-h-[44px] min-w-[44px] px-3 shrink-0 cursor-pointer"
               aria-label="Refresh balance handle"
             >
               <RefreshIcon className="h-4 w-4 text-[var(--text-muted)]" />
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div
-              className="well cipher-value inline-flex items-center gap-3 px-4 min-h-[52px]"
+              className="well cipher-value flex items-center justify-between sm:justify-start gap-3 px-4 min-h-[52px] w-full sm:w-auto"
               data-transitioning={decrypting ? 'true' : 'false'}
             >
-              {showClear ? (
-                <UnlockIcon className="h-5 w-5 text-[var(--accent)]" />
-              ) : (
-                <LockIcon className="h-5 w-5 text-[var(--text-muted)]" />
-              )}
-              <span className="font-mono-num text-2xl font-semibold text-[var(--text)]">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {showClear ? (
-                  <NumberFlow
-                    value={decryptedBalance}
-                    format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                  />
+                  <UnlockIcon className="h-5 w-5 text-[var(--text)] shrink-0" />
                 ) : (
-                  '••••••••'
+                  <LockIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0" />
                 )}
+                <span className="font-mono-num tabular-nums text-2xl font-semibold text-[var(--text)] truncate">
+                  {showClear ? (
+                    <NumberFlow
+                      value={decryptedBalance}
+                      format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    />
+                  ) : (
+                    '••••••••'
+                  )}
+                </span>
+              </div>
+              <span className="font-mono-num text-sm text-[var(--text-muted)] shrink-0">
+                cUSDC
               </span>
-              <span className="font-mono-num text-sm text-[var(--text-muted)]">cUSDC</span>
             </div>
 
             <button
               type="button"
               disabled={decrypting}
               onClick={handleDecryptBalance}
-              className="btn btn-secondary"
+              className="btn btn-secondary min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer"
             >
               <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
-              {decrypting ? 'Decrypting…' : 'Reveal balance'}
+              {decrypting ? 'Decrypting…' : showClear ? 'Refresh balance' : 'Reveal balance'}
             </button>
           </div>
 
           <div className="text-xs font-mono-num text-[var(--text-muted)] truncate">
-            Handle: {balanceHandle.slice(0, 14)}...{balanceHandle.slice(-8)}
+            Handle {balanceHandle.slice(0, 14)}...{balanceHandle.slice(-8)}
           </div>
         </section>
 
-        <section className="panel p-6 flex flex-col justify-between gap-5">
+        <section className="panel p-4 sm:p-6 flex flex-col justify-between gap-5">
           <div className="space-y-1.5">
             <h2 className="text-base font-semibold text-[var(--text)]">
-              Accrued Payroll
+              Accrued payroll
             </h2>
-            <p className="text-sm text-[var(--text-muted)]">
+            <p className="text-sm text-[var(--text-muted)] text-pretty">
               Withdraws your net accrued salary in encrypted cUSDC and mints a private paystub.
             </p>
           </div>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs font-mono-num text-[var(--text-muted)]">
-              <span>Vault paystubs</span>
-              <span className="text-[var(--text)]">{totalPaystubs.toString()} minted</span>
+            <div className="flex items-center justify-between text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
+              <span>Your paystubs</span>
+              <span className="text-[var(--text)]">{paystubs.length} minted</span>
             </div>
             <button
               type="button"
               disabled={claiming}
               onClick={handleClaimSalary}
-              className="btn btn-primary w-full"
+              className="btn btn-primary min-h-[44px] w-full whitespace-nowrap cursor-pointer"
             >
               <DownloadIcon className="h-4 w-4" />
-              {claiming ? 'Claiming…' : 'Claim accrued salary'}
+              {claiming ? 'Claiming…' : 'Claim salary'}
             </button>
           </div>
         </section>
       </div>
 
-      <section className="panel p-6 space-y-4">
+      <section className="panel p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <ReceiptIcon className="h-5 w-5 text-[var(--text-muted)]" />
-            <h3 className="text-base font-semibold text-[var(--text)]">
-              On-Chain Paystubs ({paystubs.length})
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ReceiptIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0" />
+            <h3 className="text-base font-semibold text-[var(--text)] truncate">
+              Paystubs ({paystubs.length})
             </h3>
           </div>
-          <span className="text-xs font-mono-num text-[var(--text-muted)]">
-            {session ? 'Loaded from SignetVault' : 'Connect wallet to load'}
-          </span>
+          {!session && (
+            <span className="text-xs text-[var(--text-muted)] shrink-0">
+              Connect wallet
+            </span>
+          )}
         </div>
 
         {paystubs.length === 0 ? (
-          <div className="well p-6 text-sm text-[var(--text-muted)]">
+          <div className="well p-4 sm:p-6 text-sm text-[var(--text-muted)]">
             {session
               ? 'No paystubs minted for this wallet yet.'
               : 'Connect your wallet to load and decrypt your on-chain paystubs.'}
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {paystubs.map((stub) => {
               const key = stub.id.toString();
               const clear = !sealedAll ? decryptedStubs[key] : undefined;
               const isBusy = decryptingStubId === key;
 
               return (
-                <div
+                <article
                   key={key}
-                  className="well p-4 flex flex-wrap items-center justify-between gap-3 text-xs font-mono-num"
+                  className="well p-4 space-y-3"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-sm font-semibold text-[var(--text)]">
-                        Paystub #{key}
-                      </span>
-                      <span className="text-[var(--text-muted)]">
-                        {stub.isBonus ? 'Bonus' : 'Salary'}
-                      </span>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text)] font-mono-num tabular-nums">
+                          Paystub #{key}
+                        </span>
+                        <span className="text-xs text-[var(--text-muted)]">
+                          {stub.isBonus ? 'Bonus' : 'Salary'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] font-mono-num tabular-nums truncate">
+                        {new Date(Number(stub.timestamp) * 1000).toLocaleString()}
+                      </div>
                     </div>
-                    <div className="text-[var(--text-muted)]">
-                      {new Date(Number(stub.timestamp) * 1000).toLocaleString()}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="inline-flex items-center gap-2 px-3 min-h-[44px] rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--line)] text-[var(--text)]">
-                      <LockIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {clear
-                        ? `Net ${clear.net.toFixed(4)} cUSDC (Gross ${clear.gross.toFixed(4)} / Tax ${clear.tax.toFixed(4)})`
-                        : 'Sealed amounts'}
-                    </span>
 
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleDecryptPaystub(stub)}
-                      className="btn btn-secondary px-3"
+                      className="btn btn-secondary min-h-[44px] px-3.5 shrink-0 whitespace-nowrap cursor-pointer"
                     >
                       <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {isBusy ? 'Decrypting…' : 'Decrypt'}
+                      {isBusy ? 'Decrypting…' : clear ? 'Re-decrypt' : 'Decrypt'}
                     </button>
                   </div>
-                </div>
+
+                  {clear ? (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Net</div>
+                        <div className="text-sm font-semibold text-[var(--text)] truncate">
+                          {clear.net.toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Gross</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.gross.toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Tax</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.tax.toFixed(2)}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--line)]">
+                      <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Gross, tax, and net amounts sealed on-chain</span>
+                    </div>
+                  )}
+                </article>
               );
             })}
           </div>
