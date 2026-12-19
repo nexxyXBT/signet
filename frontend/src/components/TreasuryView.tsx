@@ -44,7 +44,7 @@ interface DecryptedTreasury {
 const DECIMALS = 6;
 
 function shortHandle(h: string) {
-  return `${h.slice(0, 10)}...${h.slice(-6)}`;
+  return `${h.slice(0, 10)}…${h.slice(-6)}`;
 }
 
 export function TreasuryView({
@@ -71,6 +71,13 @@ export function TreasuryView({
 
   const [wrapAmount, setWrapAmount] = useState('50');
   const [fundAmount, setFundAmount] = useState('25');
+
+  // Reset local decrypted figures whenever the connected wallet changes
+  useEffect(() => {
+    setDecrypted(null);
+    setUsdcBalance(0n);
+    setIsOperator(false);
+  }, [session?.address]);
 
   const refreshState = useCallback(async () => {
     setRefreshing(true);
@@ -308,14 +315,14 @@ export function TreasuryView({
   const showClear = !sealedAll && decrypted !== null;
 
   return (
-    <div className="space-y-6">
-      <section className="panel p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
+    <div className="space-y-4 sm:space-y-6">
+      <section className="panel p-4 sm:p-6 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <h2 className="text-base font-semibold text-[var(--text)]">
-              Confidential Treasury Reserve
+              Confidential treasury reserve
             </h2>
-            <p className="text-sm text-[var(--text-muted)] max-w-[60ch]">
+            <p className="text-sm text-[var(--text-muted)] max-w-[60ch] text-pretty">
               Encrypted payroll liquidity held by SignetVault on BNB Chain. Sign an EIP-712 permit to reveal live reserve and burn figures locally.
             </p>
           </div>
@@ -323,51 +330,53 @@ export function TreasuryView({
             type="button"
             onClick={refreshState}
             disabled={refreshing}
-            className="btn btn-secondary px-3"
+            className="btn btn-secondary min-h-[44px] min-w-[44px] px-3 shrink-0 cursor-pointer"
             aria-label="Refresh on-chain state"
           >
             <RefreshIcon className="h-4 w-4 text-[var(--text-muted)]" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div
-            className="well cipher-value inline-flex items-center gap-3 px-4 min-h-[52px]"
+            className="well cipher-value flex items-center justify-between sm:justify-start gap-3 px-4 min-h-[52px] w-full sm:w-auto"
             data-transitioning={decrypting ? 'true' : 'false'}
           >
-            {showClear ? (
-              <UnlockIcon className="h-5 w-5 text-[var(--accent)]" />
-            ) : (
-              <LockIcon className="h-5 w-5 text-[var(--text-muted)]" />
-            )}
-            <span className="font-mono-num text-2xl font-semibold text-[var(--text)]">
+            <div className="flex items-center gap-2.5 min-w-0">
               {showClear ? (
-                <NumberFlow
-                  value={decrypted.vaultBalance}
-                  format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                />
+                <UnlockIcon className="h-5 w-5 text-[var(--text)] shrink-0" />
               ) : (
-                '••••••••'
+                <LockIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0" />
               )}
-            </span>
-            <span className="font-mono-num text-sm text-[var(--text-muted)]">cUSDC</span>
+              <span className="font-mono-num tabular-nums text-2xl font-semibold text-[var(--text)] truncate">
+                {showClear ? (
+                  <NumberFlow
+                    value={decrypted.vaultBalance}
+                    format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  />
+                ) : (
+                  '••••••••'
+                )}
+              </span>
+            </div>
+            <span className="font-mono-num text-sm text-[var(--text-muted)] shrink-0">cUSDC</span>
           </div>
 
           <button
             type="button"
             disabled={decrypting}
             onClick={handleDecryptTreasury}
-            className={`btn ${session ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn ${session ? 'btn-primary' : 'btn-secondary'} min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer`}
           >
             <KeyIcon className="h-4 w-4" />
             {decrypting ? 'Signing permit…' : 'Decrypt vault'}
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
           <div className="well p-3">
             <div className="text-xs text-[var(--text-muted)]">Total funded</div>
-            <div className="mt-1 font-mono-num text-sm font-medium text-[var(--text)] truncate">
+            <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)] truncate">
               {showClear
                 ? `${decrypted.totalFunded.toFixed(2)} cUSDC`
                 : shortHandle(handles.totalFunded)}
@@ -375,52 +384,52 @@ export function TreasuryView({
           </div>
           <div className="well p-3">
             <div className="text-xs text-[var(--text-muted)]">Burn rate</div>
-            <div className="mt-1 font-mono-num text-sm font-medium text-[var(--text)] truncate">
+            <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)] truncate">
               {showClear
                 ? `${decrypted.totalBurnRate.toLocaleString()} µ/s`
                 : shortHandle(handles.totalBurnRate)}
             </div>
           </div>
           <div className="well p-3">
-            <div className="text-xs text-[var(--text-muted)]">Employees & paystubs</div>
-            <div className="mt-1 font-mono-num text-sm font-medium text-[var(--text)]">
-              {employeeCount} streams / {paystubCount.toString()} stubs
+            <div className="text-xs text-[var(--text-muted)]">Streams & stubs</div>
+            <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)]">
+              {employeeCount} / {paystubCount.toString()}
             </div>
           </div>
           <div className="well p-3">
-            <div className="text-xs text-[var(--text-muted)]">KMS runway proofs</div>
-            <div className="mt-1 font-mono-num text-sm font-medium text-[var(--text)]">
+            <div className="text-xs text-[var(--text-muted)]">Runway proofs</div>
+            <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)]">
               {proofCount.toString()} attested
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num text-[var(--text-muted)]">
-          <span>
-            Vault handle: {shortHandle(handles.vaultBalance)} · Wallet:{' '}
-            {Number(formatUnits(usdcBalance, DECIMALS)).toFixed(2)} USDC
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>Handle {shortHandle(handles.vaultBalance)}</span>
+            <span>Wallet {Number(formatUnits(usdcBalance, DECIMALS)).toFixed(2)} USDC</span>
+          </div>
           <a
             href={`https://testnet.bscscan.com/address/${ADDRESSES.signetVault}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-[var(--text)] hover:text-[var(--accent)]"
+            className="inline-flex items-center gap-1.5 text-[var(--text)] hover:text-[var(--accent)] min-h-[32px]"
           >
-            Inspect contract on BscScan
+            Inspect on BscScan
             <ExternalIcon className="h-3.5 w-3.5" />
           </a>
         </div>
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="panel p-5 space-y-4">
+        <section className="panel p-4 sm:p-5 space-y-4">
           <div className="flex items-center gap-2.5">
-            <CoinShieldIcon className="h-5 w-5 text-[var(--text-muted)]" />
+            <CoinShieldIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0" />
             <h3 className="text-base font-semibold text-[var(--text)]">
               Shield USDC to cUSDC
             </h3>
           </div>
-          <p className="text-sm text-[var(--text-muted)]">
+          <p className="text-sm text-[var(--text-muted)] text-pretty">
             Wraps USDC into confidential ERC-7984 cUSDC for private payroll funding.
           </p>
           <div className="space-y-2">
@@ -431,18 +440,19 @@ export function TreasuryView({
               <input
                 id="wrap-amount"
                 type="number"
+                inputMode="decimal"
                 min="1"
                 step="1"
                 value={wrapAmount}
                 onChange={(e) => setWrapAmount(e.target.value)}
-                className="field font-mono-num flex-1 min-w-0"
+                className="field font-mono-num tabular-nums flex-1 min-w-0 min-h-[44px]"
                 placeholder="50"
               />
               <button
                 type="button"
                 disabled={busyAction !== null}
                 onClick={handleMintAndWrap}
-                className="btn btn-secondary shrink-0"
+                className="btn btn-secondary min-h-[44px] shrink-0 whitespace-nowrap cursor-pointer"
               >
                 {busyAction === 'wrap' ? 'Shielding…' : 'Wrap USDC'}
               </button>
@@ -450,12 +460,12 @@ export function TreasuryView({
           </div>
         </section>
 
-        <section className="panel p-5 space-y-4">
+        <section className="panel p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <VaultIcon className="h-5 w-5 text-[var(--text-muted)]" />
-              <h3 className="text-base font-semibold text-[var(--text)]">
-                Fund Signet Treasury
+            <div className="flex items-center gap-2.5 min-w-0">
+              <VaultIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0" />
+              <h3 className="text-base font-semibold text-[var(--text)] truncate">
+                Fund Signet treasury
               </h3>
             </div>
             {session && !isOperator && (
@@ -463,14 +473,14 @@ export function TreasuryView({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={handleSetOperator}
-                className="btn btn-secondary text-xs px-3 min-h-[36px]"
+                className="btn btn-secondary text-xs px-3 min-h-[44px] shrink-0 whitespace-nowrap cursor-pointer"
               >
-                <ShieldIcon className="h-4 w-4 text-[var(--accent)]" />
+                <ShieldIcon className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
                 {busyAction === 'operator' ? 'Approving…' : 'Authorize'}
               </button>
             )}
           </div>
-          <p className="text-sm text-[var(--text-muted)]">
+          <p className="text-sm text-[var(--text-muted)] text-pretty">
             Encrypts your deposit client-side with FHE and transfers cUSDC into the vault.
           </p>
           <div className="space-y-2">
@@ -481,18 +491,19 @@ export function TreasuryView({
               <input
                 id="fund-amount"
                 type="number"
+                inputMode="decimal"
                 min="1"
                 step="1"
                 value={fundAmount}
                 onChange={(e) => setFundAmount(e.target.value)}
-                className="field font-mono-num flex-1 min-w-0"
+                className="field font-mono-num tabular-nums flex-1 min-w-0 min-h-[44px]"
                 placeholder="25"
               />
               <button
                 type="button"
                 disabled={busyAction !== null}
                 onClick={handleFundTreasury}
-                className="btn btn-secondary shrink-0"
+                className="btn btn-secondary min-h-[44px] shrink-0 whitespace-nowrap cursor-pointer"
               >
                 {busyAction === 'fund' ? 'Encrypting…' : 'Fund vault'}
               </button>
