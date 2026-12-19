@@ -466,7 +466,7 @@ export function TreasuryView({
                 className="btn btn-secondary text-xs px-3 min-h-[36px]"
               >
                 <ShieldIcon className="h-4 w-4 text-[var(--accent)]" />
-                {busyAction === 'operator' ? 'Approving…' : 'Authorize vault'}
+                {busyAction === 'operator' ? 'Approving…' : 'Authorize'}
               </button>
             )}
           </div>

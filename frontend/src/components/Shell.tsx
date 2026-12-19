@@ -129,7 +129,7 @@ export function Shell({
           <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <SignetMark className="h-7 w-7 md:hidden shrink-0" />
-              <h1 className="text-lg md:text-xl font-semibold tracking-tight text-[var(--text)] truncate">
+              <h1 className="text-lg md:text-xl font-semibold tracking-tight text-[var(--text)] truncate whitespace-nowrap truncate min-w-0 text-base sm:text-lg whitespace-nowrap truncate min-w-0 text-base sm:text-lg">
                 {activeTab === 'treasury' && 'Treasury'}
                 {activeTab === 'streams' && 'Salary Streams'}
                 {activeTab === 'mypay' && 'My Pay'}

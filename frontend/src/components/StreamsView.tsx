@@ -527,7 +527,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           )}
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
               <label htmlFor="emp-rate" className="text-[var(--text-muted)]">
                 Rate (micro-cUSDC per second)
               </label>
