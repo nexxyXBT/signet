@@ -28,67 +28,114 @@ export interface SignetSession {
   sdk: ZamaSDK;
 }
 
+const PUBLICNODE_BSC_TESTNET_RPC = 'https://bsc-testnet-rpc.publicnode.com';
+
 export const readClient = createPublicClient({
   chain: viemBscTestnet,
   transport: fallback([
-    http('https://bsc-testnet-rpc.publicnode.com'),
+    http(PUBLICNODE_BSC_TESTNET_RPC),
     http(BSC_TESTNET_RPC),
     http('https://data-seed-prebsc-2-s1.bnbchain.org:8545'),
   ]),
 });
 
+function getProvider(): any {
+  const eth = window.ethereum;
+  if (!eth) throw new Error('No EVM wallet detected. Install MetaMask or Rabby.');
+  if (Array.isArray(eth.providers) && eth.providers.length > 0) {
+    return eth.providers.find((p: any) => p.isMetaMask) ?? eth.providers[0];
+  }
+  return eth;
+}
+
+function getErrCode(err: any): number | string | undefined {
+  return err?.code ?? err?.data?.originalError?.code ?? err?.cause?.code;
+}
+
+function formatErr(step: string, err: any): Error {
+  const code = getErrCode(err);
+  const msg = err?.shortMessage || err?.message || String(err);
+  return new Error(code !== undefined ? `[${step}] (${code}) ${msg}` : `[${step}] ${msg}`);
+}
+
 export async function ensureBscTestnet(): Promise<void> {
-  if (!window.ethereum) throw new Error('No EVM wallet detected. Install MetaMask or Rabby.');
+  const provider = getProvider();
   const chainHex = `0x${BSC_TESTNET_CHAIN_ID.toString(16)}`;
+
   try {
-    await window.ethereum.request({
+    const currentChain = (await provider.request({ method: 'eth_chainId' })) as string | undefined;
+    if (currentChain && currentChain.toLowerCase() === chainHex.toLowerCase()) {
+      return;
+    }
+  } catch {
+    // Fall through to switch request
+  }
+
+  try {
+    await provider.request({
       method: 'wallet_switchEthereumChain',
       params: [{ chainId: chainHex }],
     });
   } catch (err: any) {
-    if (err?.code === 4902) {
-      await window.ethereum.request({
-        method: 'wallet_addEthereumChain',
-        params: [
-          {
-            chainId: chainHex,
-            chainName: 'BNB Smart Chain Testnet',
-            nativeCurrency: { name: 'tBNB', symbol: 'tBNB', decimals: 18 },
-            rpcUrls: [BSC_TESTNET_RPC],
-            blockExplorerUrls: ['https://testnet.bscscan.com'],
-          },
-        ],
-      });
+    const code = getErrCode(err);
+    if (code === 4902 || code === -32603) {
+      try {
+        await provider.request({
+          method: 'wallet_addEthereumChain',
+          params: [
+            {
+              chainId: chainHex,
+              chainName: 'BNB Smart Chain Testnet',
+              nativeCurrency: { name: 'tBNB', symbol: 'tBNB', decimals: 18 },
+              rpcUrls: [PUBLICNODE_BSC_TESTNET_RPC],
+              blockExplorerUrls: ['https://testnet.bscscan.com'],
+            },
+          ],
+        });
+      } catch (addErr: any) {
+        throw formatErr('add-chain', addErr);
+      }
     } else {
-      throw err;
+      throw formatErr('switch-chain', err);
     }
   }
 }
 
 export async function connectSignet(): Promise<SignetSession> {
-  await ensureBscTestnet();
+  const provider = getProvider();
 
-  const accounts: Address[] = await window.ethereum.request({
-    method: 'eth_requestAccounts',
-  });
-  const address = accounts[0];
+  let accounts: Address[];
+  try {
+    accounts = await provider.request({ method: 'eth_requestAccounts' });
+  } catch (err: any) {
+    throw formatErr('accounts', err);
+  }
+
+  const address = accounts?.[0];
   if (!address) throw new Error('No wallet account authorized.');
+
+  await ensureBscTestnet();
 
   const walletClient = createWalletClient({
     account: address,
     chain: viemBscTestnet,
-    transport: custom(window.ethereum),
+    transport: custom(provider),
   });
 
-  const sdk = new ZamaSDK(
-    createConfig({
-      chains: [fheBscTestnet],
-      walletClient,
-      publicClient: readClient,
-      storage: new MemoryStorage(),
-      relayers: { [fheBscTestnet.id]: web() },
-    }),
-  );
+  let sdk: ZamaSDK;
+  try {
+    sdk = new ZamaSDK(
+      createConfig({
+        chains: [fheBscTestnet],
+        walletClient,
+        publicClient: readClient,
+        storage: new MemoryStorage(),
+        relayers: { [fheBscTestnet.id]: web() },
+      }),
+    );
+  } catch (err: any) {
+    throw formatErr('fhe-sdk', err);
+  }
 
   return { address, publicClient: readClient, walletClient, sdk };
 }
