@@ -14,10 +14,17 @@ import { ADDRESSES, CUSDC_ABI, SIGNET_VAULT_ABI } from '../lib/contracts';
 import { decryptHandles, ZERO_HANDLE } from '../lib/decrypt';
 import { readClient, type SignetSession } from '../lib/signetClient';
 
+export interface PendingInvite {
+  inviteId: string;
+  secret: Hex;
+}
+
 interface MyPayViewProps {
   session: SignetSession | null;
   sealedAll: boolean;
   onRevealAll: () => void;
+  pendingInvite?: PendingInvite | null;
+  onClearInvite?: () => void;
 }
 
 interface OnChainPaystub {
@@ -41,7 +48,12 @@ export function MyPayView({
   session,
   sealedAll,
   onRevealAll,
+  pendingInvite,
+  onClearInvite,
 }: MyPayViewProps) {
+  const [inviteInfo, setInviteInfo] = useState<{ positionTag: string; status: number } | null>(null);
+  const [acceptingInvite, setAcceptingInvite] = useState(false);
+  const [positionTag, setPositionTag] = useState<string>('');
   const [balanceHandle, setBalanceHandle] = useState<Hex>(ZERO_HANDLE);
   const [decryptedBalance, setDecryptedBalance] = useState<number | null>(null);
   const [totalPaystubs, setTotalPaystubs] = useState<bigint>(0n);
@@ -109,6 +121,75 @@ export function MyPayView({
   useEffect(() => {
     refreshPay();
   }, [refreshPay]);
+
+  useEffect(() => {
+    if (!session) {
+      setPositionTag('');
+      return;
+    }
+    readClient
+      .readContract({
+        address: ADDRESSES.signetVault,
+        abi: SIGNET_VAULT_ABI,
+        functionName: 'getEmployeePositionTag',
+        args: [session.address],
+      })
+      .then((tag) => setPositionTag(String(tag || '')))
+      .catch(() => setPositionTag(''));
+  }, [session, paystubs.length]);
+
+  useEffect(() => {
+    if (!pendingInvite) {
+      setInviteInfo(null);
+      return;
+    }
+    readClient
+      .readContract({
+        address: ADDRESSES.signetVault,
+        abi: SIGNET_VAULT_ABI,
+        functionName: 'getPositionSlot',
+        args: [BigInt(pendingInvite.inviteId)],
+      })
+      .then((slot: any) =>
+        setInviteInfo({
+          positionTag: String(slot.positionTag),
+          status: Number(slot.status),
+        }),
+      )
+      .catch(() => setInviteInfo(null));
+  }, [pendingInvite]);
+
+  async function handleAcceptInvite() {
+    if (!pendingInvite) return;
+    if (!session) {
+      toast.error('Connect your wallet first to accept this position');
+      return;
+    }
+    setAcceptingInvite(true);
+    const toastId = toast.loading('Binding wallet to confidential position…');
+    try {
+      const hash = await session.walletClient.writeContract({
+        address: ADDRESSES.signetVault,
+        abi: SIGNET_VAULT_ABI,
+        functionName: 'acceptPositionInvite',
+        args: [BigInt(pendingInvite.inviteId), pendingInvite.secret],
+        account: session.address,
+        chain: session.walletClient.chain,
+      });
+      await readClient.waitForTransactionReceipt({ hash });
+      toast.success(
+        `Position "${inviteInfo?.positionTag || '#' + pendingInvite.inviteId}" activated on your wallet`,
+        { id: toastId },
+      );
+      if (inviteInfo?.positionTag) setPositionTag(inviteInfo.positionTag);
+      onClearInvite?.();
+      await refreshPay();
+    } catch (err: any) {
+      toast.error(err?.shortMessage || err?.message || 'Failed to accept invite', { id: toastId });
+    } finally {
+      setAcceptingInvite(false);
+    }
+  }
 
   async function handleDecryptBalance() {
     if (!session) {
@@ -203,6 +284,53 @@ export function MyPayView({
 
   return (
     <div className="space-y-6">
+      {pendingInvite && (
+        <section className="panel p-6 border border-[var(--accent)]/50 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-xs font-mono-num uppercase tracking-wider text-[var(--accent)]">
+                Address-Blind Position Invite · Slot #{pendingInvite.inviteId}
+              </div>
+              <h2 className="text-lg font-semibold text-[var(--text)]">
+                {inviteInfo ? inviteInfo.positionTag : 'Confidential Payroll Slot'}
+              </h2>
+              <p className="text-sm text-[var(--text-muted)] max-w-[62ch]">
+                Accepting binds your connected wallet to this encrypted salary stream and grants you FHE decryption rights. Tip: use a fresh payroll wallet to keep your main address unlinkable on-chain.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {inviteInfo && inviteInfo.status !== 0 ? (
+                <span className="text-xs font-mono-num text-[var(--text-muted)] px-3 py-2 rounded-[var(--radius-md)] border border-[var(--line)]">
+                  {inviteInfo.status === 1 ? 'Already claimed' : 'Invite revoked'}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={acceptingInvite}
+                  onClick={handleAcceptInvite}
+                  className="btn btn-primary"
+                >
+                  {acceptingInvite ? 'Activating stream…' : 'Accept position & bind wallet'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClearInvite}
+                className="btn btn-secondary px-3 text-xs"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {positionTag && (
+        <div className="well px-4 py-2.5 flex items-center justify-between text-xs font-mono-num">
+          <span className="text-[var(--text-muted)]">Active Position Tag</span>
+          <span className="text-[var(--accent)] font-semibold">{positionTag}</span>
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <section className="panel p-6 lg:col-span-2 flex flex-col justify-between gap-5">
           <div className="flex items-start justify-between gap-3">

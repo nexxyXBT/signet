@@ -27,7 +27,32 @@ export const SIGNET_VAULT_ABI = [
   },
   {
     "inputs": [],
+    "name": "InvalidInviteSecret",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidKMSSignatures",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidPositionTag",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InviteNotClaimed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InviteNotFound",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InviteNotPending",
     "type": "error"
   },
   {
@@ -76,6 +101,11 @@ export const SIGNET_VAULT_ABI = [
       }
     ],
     "name": "SenderNotAllowedToUseHandle",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "StreamAlreadyExists",
     "type": "error"
   },
   {
@@ -171,6 +201,94 @@ export const SIGNET_VAULT_ABI = [
       }
     ],
     "name": "PaystubIssued",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "positionTag",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "timestamp",
+        "type": "uint64"
+      }
+    ],
+    "name": "PositionInviteClaimed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "positionTag",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "timestamp",
+        "type": "uint64"
+      }
+    ],
+    "name": "PositionInviteCreated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "timestamp",
+        "type": "uint64"
+      }
+    ],
+    "name": "PositionInviteRevoked",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "timestamp",
+        "type": "uint64"
+      }
+    ],
+    "name": "PositionStatusUpdated",
     "type": "event"
   },
   {
@@ -383,6 +501,24 @@ export const SIGNET_VAULT_ABI = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "secret",
+        "type": "bytes32"
+      }
+    ],
+    "name": "acceptPositionInvite",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "claimSalary",
     "outputs": [
@@ -406,6 +542,55 @@ export const SIGNET_VAULT_ABI = [
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "positionTag",
+        "type": "string"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "secretHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "externalEuint64",
+        "name": "encRatePerSecond",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "externalEuint64",
+        "name": "encTaxBps",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "externalEuint64",
+        "name": "encMaxCap",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "externalEbool",
+        "name": "encIsActive",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "inputProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "createPositionInvite",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -463,6 +648,25 @@ export const SIGNET_VAULT_ABI = [
         "internalType": "uint256[]",
         "name": "",
         "type": "uint256[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "employee",
+        "type": "address"
+      }
+    ],
+    "name": "getEmployeePositionTag",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
       }
     ],
     "stateMutability": "view",
@@ -532,6 +736,132 @@ export const SIGNET_VAULT_ABI = [
         "internalType": "struct SignetVault.Paystub",
         "name": "",
         "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      }
+    ],
+    "name": "getPositionSlot",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "positionTag",
+            "type": "string"
+          },
+          {
+            "internalType": "uint64",
+            "name": "createdAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "claimedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "enum SignetVault.InviteStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "euint64",
+            "name": "ratePerSecond",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "taxBps",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "maxCap",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "ebool",
+            "name": "isActive",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct SignetVault.PositionSlotView",
+        "name": "",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getPositionSlots",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "positionTag",
+            "type": "string"
+          },
+          {
+            "internalType": "uint64",
+            "name": "createdAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "claimedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "enum SignetVault.InviteStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "euint64",
+            "name": "ratePerSecond",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "taxBps",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "maxCap",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "ebool",
+            "name": "isActive",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct SignetVault.PositionSlotView[]",
+        "name": "slots",
+        "type": "tuple[]"
       }
     ],
     "stateMutability": "view",
@@ -751,6 +1081,19 @@ export const SIGNET_VAULT_ABI = [
   },
   {
     "inputs": [],
+    "name": "nextPositionInviteId",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "nextRunwayProofId",
     "outputs": [
       {
@@ -805,6 +1148,35 @@ export const SIGNET_VAULT_ABI = [
     "type": "function"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "externalEuint64",
+        "name": "encGrossBonus",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "inputProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "payPositionBonus",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "paystubId",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
@@ -827,6 +1199,42 @@ export const SIGNET_VAULT_ABI = [
         "type": "uint256"
       }
     ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      }
+    ],
+    "name": "revokePositionInvite",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "externalEbool",
+        "name": "encIsActive",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes",
+        "name": "inputProof",
+        "type": "bytes"
+      }
+    ],
+    "name": "setPositionActive",
+    "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
   },

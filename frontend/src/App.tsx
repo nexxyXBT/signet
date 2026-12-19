@@ -1,19 +1,51 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { Hex } from 'viem';
 import { Toaster, toast } from 'sonner';
 import { LandingGate } from './components/LandingGate';
 import { Shell, type NavTab } from './components/Shell';
 import { TreasuryView } from './components/TreasuryView';
 import { StreamsView } from './components/StreamsView';
-import { MyPayView } from './components/MyPayView';
+import { MyPayView, type PendingInvite } from './components/MyPayView';
 import { SolvencyView } from './components/SolvencyView';
 import { connectSignet, type SignetSession } from './lib/signetClient';
 
+function parseInviteFromUrl(): PendingInvite | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const inviteId = params.get('invite');
+    const secret = params.get('secret');
+    if (inviteId !== null && /^\d+$/.test(inviteId) && secret && /^0x[a-fA-F0-9]{64}$/.test(secret)) {
+      return { inviteId, secret: secret as Hex };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export default function App() {
-  const [enteredApp, setEnteredApp] = useState(false);
-  const [activeTab, setActiveTab] = useState<NavTab>('treasury');
+  const initialInvite = parseInviteFromUrl();
+  const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(initialInvite);
+  const [enteredApp, setEnteredApp] = useState(Boolean(initialInvite));
+  const [activeTab, setActiveTab] = useState<NavTab>(initialInvite ? 'mypay' : 'treasury');
   const [session, setSession] = useState<SignetSession | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [sealedAll, setSealedAll] = useState(true);
+
+  useEffect(() => {
+    if (initialInvite) {
+      toast('Position invite detected — connect a wallet to accept');
+    }
+  }, []);
+
+  function handleClearInvite() {
+    setPendingInvite(null);
+    try {
+      window.history.replaceState({}, '', window.location.pathname);
+    } catch {
+      // ignore
+    }
+  }
 
   async function handleConnect() {
     setConnecting(true);
@@ -82,6 +114,8 @@ export default function App() {
               session={session}
               sealedAll={sealedAll}
               onRevealAll={() => setSealedAll(false)}
+              pendingInvite={pendingInvite}
+              onClearInvite={handleClearInvite}
             />
           )}
           {activeTab === 'solvency' && <SolvencyView session={session} />}

@@ -13,6 +13,37 @@ import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.s
 contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
     uint64 public constant BPS_DENOMINATOR = 10_000;
 
+    enum InviteStatus {
+        Pending,
+        Claimed,
+        Revoked
+    }
+
+    struct PositionInvite {
+        uint256 id;
+        string positionTag;
+        bytes32 secretHash;
+        uint64 createdAt;
+        uint64 claimedAt;
+        InviteStatus status;
+        euint64 ratePerSecond;
+        euint64 taxBps;
+        euint64 maxCap;
+        ebool isActive;
+    }
+
+    struct PositionSlotView {
+        uint256 id;
+        string positionTag;
+        uint64 createdAt;
+        uint64 claimedAt;
+        InviteStatus status;
+        euint64 ratePerSecond;
+        euint64 taxBps;
+        euint64 maxCap;
+        ebool isActive;
+    }
+
     enum ProofStage {
         None,
         Pending,
@@ -68,6 +99,16 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
     uint256 public nextRunwayProofId;
     mapping(uint256 => RunwayProof) private _runwayProofs;
 
+    uint256 public nextPositionInviteId;
+    mapping(uint256 => PositionInvite) private _positionInvites;
+    mapping(uint256 => address) private _inviteEmployee;
+    mapping(address => string) private _employeePositionTag;
+
+    event PositionInviteCreated(uint256 indexed inviteId, string positionTag, uint64 timestamp);
+    event PositionInviteClaimed(uint256 indexed inviteId, string positionTag, uint64 timestamp);
+    event PositionInviteRevoked(uint256 indexed inviteId, uint64 timestamp);
+    event PositionStatusUpdated(uint256 indexed inviteId, uint64 timestamp);
+
     event TreasuryFunded(address indexed funder, bytes32 movedHandle);
     event TreasuryWithdrawn(address indexed to, bytes32 movedHandle);
     event TaxEscrowUpdated(address indexed newTaxEscrow);
@@ -85,6 +126,12 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
     error Unauthorized();
     error InvalidHorizon();
     error ProofNotPending();
+    error InvalidPositionTag();
+    error InvalidInviteSecret();
+    error InviteNotFound();
+    error InviteNotPending();
+    error InviteNotClaimed();
+    error StreamAlreadyExists();
 
     constructor(address token_, address taxEscrow_, address initialOwner) Ownable(initialOwner) {
         if (token_ == address(0) || taxEscrow_ == address(0)) revert ZeroAddress();
@@ -199,6 +246,139 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
         FHE.allow(_totalBurnRate, owner());
 
         emit StreamStatusUpdated(employee, uint64(block.timestamp));
+    }
+
+    // -------------------------------------------------------------------------
+    // Address-Blind Position Invite Onboarding
+    // -------------------------------------------------------------------------
+
+    /// @notice Employer creates an encrypted payroll slot tied to a position tag and secret hash (no wallet address needed).
+    function createPositionInvite(
+        string calldata positionTag,
+        bytes32 secretHash,
+        externalEuint64 encRatePerSecond,
+        externalEuint64 encTaxBps,
+        externalEuint64 encMaxCap,
+        externalEbool encIsActive,
+        bytes calldata inputProof
+    ) external onlyOwner returns (uint256 inviteId) {
+        if (bytes(positionTag).length == 0 || bytes(positionTag).length > 64) revert InvalidPositionTag();
+        if (secretHash == bytes32(0)) revert InvalidInviteSecret();
+
+        inviteId = nextPositionInviteId++;
+        PositionInvite storage inv = _positionInvites[inviteId];
+        inv.id = inviteId;
+        inv.positionTag = positionTag;
+        inv.secretHash = secretHash;
+        inv.createdAt = uint64(block.timestamp);
+        inv.status = InviteStatus.Pending;
+
+        inv.ratePerSecond = FHE.fromExternal(encRatePerSecond, inputProof);
+        inv.taxBps = FHE.min(FHE.fromExternal(encTaxBps, inputProof), FHE.asEuint64(BPS_DENOMINATOR));
+        inv.maxCap = FHE.fromExternal(encMaxCap, inputProof);
+        inv.isActive = FHE.fromExternal(encIsActive, inputProof);
+
+        _grantInviteAcls(inv);
+
+        emit PositionInviteCreated(inviteId, positionTag, uint64(block.timestamp));
+    }
+
+    function _grantInviteAcls(PositionInvite storage inv) internal {
+        address employer = owner();
+        FHE.allowThis(inv.ratePerSecond);
+        FHE.allow(inv.ratePerSecond, employer);
+        FHE.allowThis(inv.taxBps);
+        FHE.allow(inv.taxBps, employer);
+        FHE.allowThis(inv.maxCap);
+        FHE.allow(inv.maxCap, employer);
+        FHE.allowThis(inv.isActive);
+        FHE.allow(inv.isActive, employer);
+    }
+
+    /// @notice Employer revokes a pending position invite before it is claimed.
+    function revokePositionInvite(uint256 inviteId) external onlyOwner {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        PositionInvite storage inv = _positionInvites[inviteId];
+        if (inv.status != InviteStatus.Pending) revert InviteNotPending();
+
+        inv.status = InviteStatus.Revoked;
+        emit PositionInviteRevoked(inviteId, uint64(block.timestamp));
+    }
+
+    /// @notice Employee accepts a one-time position invite link, binding their wallet and receiving FHE ACL rights.
+    function acceptPositionInvite(uint256 inviteId, bytes32 secret) external nonReentrant {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        PositionInvite storage inv = _positionInvites[inviteId];
+        if (inv.status != InviteStatus.Pending) revert InviteNotPending();
+        if (keccak256(abi.encodePacked(secret)) != inv.secretHash) revert InvalidInviteSecret();
+        if (_streams[msg.sender].exists) revert StreamAlreadyExists();
+
+        inv.status = InviteStatus.Claimed;
+        inv.claimedAt = uint64(block.timestamp);
+        _inviteEmployee[inviteId] = msg.sender;
+        _employeePositionTag[msg.sender] = inv.positionTag;
+
+        _upsertStream(msg.sender, inv.ratePerSecond, inv.taxBps, inv.maxCap, inv.isActive);
+
+        emit PositionInviteClaimed(inviteId, inv.positionTag, uint64(block.timestamp));
+    }
+
+    /// @notice Employer pauses or resumes a claimed position by inviteId without needing the employee address.
+    function setPositionActive(
+        uint256 inviteId,
+        externalEbool encIsActive,
+        bytes calldata inputProof
+    ) external onlyOwner {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        address employee = _inviteEmployee[inviteId];
+        if (employee == address(0)) revert InviteNotClaimed();
+
+        Stream storage s = _streams[employee];
+        if (!s.exists) revert StreamNotFound();
+
+        _snapshotAccrual(s);
+
+        ebool newActive = FHE.fromExternal(encIsActive, inputProof);
+        euint64 zero = FHE.asEuint64(0);
+        euint64 oldEffectiveRate = FHE.select(s.isActive, s.ratePerSecond, zero);
+        euint64 newEffectiveRate = FHE.select(newActive, s.ratePerSecond, zero);
+
+        _totalBurnRate = FHE.add(FHE.sub(_totalBurnRate, oldEffectiveRate), newEffectiveRate);
+        s.isActive = newActive;
+        s.updatedAt = uint64(block.timestamp);
+
+        PositionInvite storage inv = _positionInvites[inviteId];
+        inv.isActive = newActive;
+        FHE.allowThis(inv.isActive);
+        FHE.allow(inv.isActive, owner());
+
+        _grantStreamAcls(s, employee);
+        FHE.allowThis(_totalBurnRate);
+        FHE.allow(_totalBurnRate, owner());
+
+        emit PositionStatusUpdated(inviteId, uint64(block.timestamp));
+    }
+
+    /// @notice Employer pays an encrypted spot bonus to a claimed position by inviteId without seeing the wallet address.
+    function payPositionBonus(
+        uint256 inviteId,
+        externalEuint64 encGrossBonus,
+        bytes calldata inputProof
+    ) external onlyOwner nonReentrant returns (uint256 paystubId) {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        address employee = _inviteEmployee[inviteId];
+        if (employee == address(0)) revert InviteNotClaimed();
+
+        Stream storage s = _streams[employee];
+        euint64 requestedBonus = FHE.fromExternal(encGrossBonus, inputProof);
+        ebool canPay = FHE.ge(_vaultBalance(), requestedBonus);
+        euint64 payableBonus = FHE.select(canPay, requestedBonus, FHE.asEuint64(0));
+        euint64 taxRate = s.exists ? s.taxBps : FHE.asEuint64(0);
+
+        (euint64 actualGross, euint64 taxMoved, euint64 netMoved) = _settleSplit(employee, payableBonus, taxRate);
+        _syncVaultBalanceAcl(owner());
+
+        paystubId = _recordPaystub(employee, true, actualGross, taxMoved, netMoved);
     }
 
     // -------------------------------------------------------------------------
@@ -359,6 +539,45 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
 
     function getRunwayProof(uint256 proofId) external view returns (RunwayProof memory) {
         return _runwayProofs[proofId];
+    }
+
+    function getPositionSlot(uint256 inviteId) external view returns (PositionSlotView memory) {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        PositionInvite storage inv = _positionInvites[inviteId];
+        return PositionSlotView({
+            id: inv.id,
+            positionTag: inv.positionTag,
+            createdAt: inv.createdAt,
+            claimedAt: inv.claimedAt,
+            status: inv.status,
+            ratePerSecond: inv.ratePerSecond,
+            taxBps: inv.taxBps,
+            maxCap: inv.maxCap,
+            isActive: inv.isActive
+        });
+    }
+
+    function getPositionSlots() external view returns (PositionSlotView[] memory slots) {
+        uint256 count = nextPositionInviteId;
+        slots = new PositionSlotView[](count);
+        for (uint256 i = 0; i < count; i++) {
+            PositionInvite storage inv = _positionInvites[i];
+            slots[i] = PositionSlotView({
+                id: inv.id,
+                positionTag: inv.positionTag,
+                createdAt: inv.createdAt,
+                claimedAt: inv.claimedAt,
+                status: inv.status,
+                ratePerSecond: inv.ratePerSecond,
+                taxBps: inv.taxBps,
+                maxCap: inv.maxCap,
+                isActive: inv.isActive
+            });
+        }
+    }
+
+    function getEmployeePositionTag(address employee) external view returns (string memory) {
+        return _employeePositionTag[employee];
     }
 
     function getTreasuryHandles()

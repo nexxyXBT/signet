@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { network } from 'hardhat';
-import type { Address, Hex } from 'viem';
+import { keccak256, type Address, type Hex } from 'viem';
 
 const BPS_DENOM = 10_000n;
 const ONE_DAY = 86_400n;
@@ -414,5 +414,87 @@ void describe('SignetVault', async function () {
     const insolventFinal = await vault.read.getRunwayProof([1n]);
     assert.equal(insolventFinal.stage, 2);
     assert.equal(insolventFinal.verifiedSolvent, false);
+  });
+
+  void it('supports address-blind position invite links from creation to claim and revocation', async function () {
+    const { token, vault } = await deployFixture();
+    await token.write.mintPlaintext([owner.account.address, 500_000_000n]);
+    await fund(vault, 500_000_000n);
+
+    const secret = ('0x' + 'ab'.repeat(32)) as Hex;
+    const secretHash = keccak256(secret);
+    const wrongSecret = ('0x' + 'cd'.repeat(32)) as Hex;
+
+    const enc = await fhevm.client.encryptValues({
+      values: [
+        { type: 'euint64', value: 100n },
+        { type: 'euint64', value: 2000n },
+        { type: 'euint64', value: 100_000_000n },
+        { type: 'ebool', value: true },
+      ],
+      contractAddress: vault.address,
+      userAddress: owner.account.address,
+    });
+
+    await vault.write.createPositionInvite(
+      [
+        'Protocol Engineer',
+        secretHash,
+        enc.encryptedValues[0],
+        enc.encryptedValues[1],
+        enc.encryptedValues[2],
+        enc.encryptedValues[3],
+        enc.inputProof,
+      ],
+      { account: owner.account },
+    );
+
+    const slotsBefore = await vault.read.getPositionSlots();
+    assert.equal(slotsBefore.length, 1);
+    assert.equal(slotsBefore[0].positionTag, 'Protocol Engineer');
+    assert.equal(slotsBefore[0].status, 0); // Pending
+
+    // Wrong secret must revert
+    await assert.rejects(
+      vault.write.acceptPositionInvite([0n, wrongSecret], { account: employee.account }),
+    );
+
+    // Employee accepts invite with valid secret
+    await vault.write.acceptPositionInvite([0n, secret], { account: employee.account });
+
+    const slotsAfter = await vault.read.getPositionSlots();
+    assert.equal(slotsAfter[0].status, 1); // Claimed
+    assert.equal(await vault.read.getEmployeePositionTag([employee.account.address]), 'Protocol Engineer');
+
+    // Replay on claimed invite must revert
+    await assert.rejects(
+      vault.write.acceptPositionInvite([0n, secret], { account: stranger.account }),
+    );
+
+    // Advance time and claim salary
+    const blk = await publicClient.getBlock();
+    await testClient.setNextBlockTimestamp({ timestamp: blk.timestamp + 100n });
+    await testClient.mine({ blocks: 1 });
+
+    await vault.write.claimSalary({ account: employee.account });
+    const stubIds = await vault.read.getEmployeePaystubIds([employee.account.address]);
+    assert.equal(stubIds.length, 1);
+
+    // Create and revoke a second invite
+    await vault.write.createPositionInvite(
+      [
+        'Design Lead',
+        keccak256(wrongSecret),
+        enc.encryptedValues[0],
+        enc.encryptedValues[1],
+        enc.encryptedValues[2],
+        enc.encryptedValues[3],
+        enc.inputProof,
+      ],
+      { account: owner.account },
+    );
+    await vault.write.revokePositionInvite([1n], { account: owner.account });
+    const slot1 = await vault.read.getPositionSlot([1n]);
+    assert.equal(slot1.status, 2); // Revoked
   });
 });
