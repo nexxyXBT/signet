@@ -15,11 +15,17 @@ import { ADDRESSES } from '../lib/contracts';
 
 export type NavTab = 'treasury' | 'streams' | 'mypay' | 'solvency';
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: typeof VaultIcon }[] = [
-  { id: 'treasury', label: 'Treasury', icon: VaultIcon },
-  { id: 'streams', label: 'Streams', icon: StreamsIcon },
-  { id: 'mypay', label: 'My Pay', icon: PayIcon },
-  { id: 'solvency', label: 'Solvency', icon: ShieldIcon },
+const NAV_ITEMS: {
+  id: NavTab;
+  label: string;
+  mobileTitle: string;
+  desktopTitle: string;
+  icon: typeof VaultIcon;
+}[] = [
+  { id: 'treasury', label: 'Treasury', mobileTitle: 'Treasury', desktopTitle: 'Treasury', icon: VaultIcon },
+  { id: 'streams', label: 'Streams', mobileTitle: 'Streams', desktopTitle: 'Salary Streams', icon: StreamsIcon },
+  { id: 'mypay', label: 'My Pay', mobileTitle: 'My Pay', desktopTitle: 'My Pay', icon: PayIcon },
+  { id: 'solvency', label: 'Solvency', mobileTitle: 'Solvency', desktopTitle: 'Runway Solvency', icon: ShieldIcon },
 ];
 
 interface ShellProps {
@@ -35,8 +41,8 @@ interface ShellProps {
   children: ReactNode;
 }
 
-function shortAddr(addr: string) {
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+function shortAddr(addr: string, compact = false) {
+  return compact ? `${addr.slice(0, 5)}…${addr.slice(-4)}` : `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
 export function Shell({
@@ -55,6 +61,9 @@ export function Shell({
     role === 'employee'
       ? NAV_ITEMS.filter((item) => item.id === 'mypay' || item.id === 'solvency')
       : NAV_ITEMS;
+
+  const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
+
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)] flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
@@ -67,7 +76,7 @@ export function Shell({
                 Signet
               </div>
               <div className="text-xs font-mono-num text-[var(--text-muted)]">
-                Confidential Vault
+                Confidential vault
               </div>
             </div>
           </div>
@@ -81,15 +90,15 @@ export function Shell({
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onTabChange(id)}
-                  className={`btn w-full justify-start px-3 ${
+                  className={`btn w-full justify-start px-3 min-h-[44px] select-none cursor-pointer ${
                     active
                       ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--line)]'
                       : 'bg-transparent text-[var(--text-muted)] border border-transparent hover:text-[var(--text)]'
                   }`}
                 >
                   <Icon
-                    className={`h-5 w-5 ${
-                      active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                    className={`h-5 w-5 shrink-0 ${
+                      active ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'
                     }`}
                   />
                   <span>{label}</span>
@@ -104,16 +113,16 @@ export function Shell({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 font-medium text-[var(--text)]">
               <EnclaveIcon className="h-4 w-4 text-[var(--text-muted)]" />
-              FHE Enclave
+              FHE enclave
             </span>
             <span className="font-mono-num text-[var(--ok)]">Online</span>
           </div>
-          <div className="font-mono-num text-[var(--text-muted)] space-y-1">
-            <div className="flex justify-between">
+          <div className="font-mono-num tabular-nums text-[var(--text-muted)] space-y-1">
+            <div className="flex justify-between gap-2">
               <span>Vault</span>
               <span className="text-[var(--text)]">{shortAddr(ADDRESSES.signetVault)}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span>Wallet</span>
               <span className="text-[var(--text)]">
                 {session ? shortAddr(session.address) : 'Read-only'}
@@ -125,15 +134,13 @@ export function Shell({
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-0">
-        <header className="sticky top-0 z-20 bg-[var(--bg)] border-b border-[var(--line)] px-4 md:px-8 py-4">
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 bg-[var(--bg)] border-b border-[var(--line)] px-4 md:px-8 py-3">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <SignetMark className="h-7 w-7 md:hidden shrink-0" />
-              <h1 className="text-lg md:text-xl font-semibold tracking-tight text-[var(--text)] truncate whitespace-nowrap truncate min-w-0 text-base sm:text-lg whitespace-nowrap truncate min-w-0 text-base sm:text-lg">
-                {activeTab === 'treasury' && 'Treasury'}
-                {activeTab === 'streams' && 'Salary Streams'}
-                {activeTab === 'mypay' && 'My Pay'}
-                {activeTab === 'solvency' && 'Runway Solvency'}
+              <h1 className="text-base sm:text-xl font-semibold tracking-tight text-[var(--text)] whitespace-nowrap truncate min-w-0">
+                <span className="sm:hidden">{currentNav.mobileTitle}</span>
+                <span className="hidden sm:inline">{currentNav.desktopTitle}</span>
               </h1>
             </div>
 
@@ -141,13 +148,14 @@ export function Shell({
               <button
                 type="button"
                 onClick={onToggleSealAll}
-                className="btn btn-secondary px-3"
+                className="btn btn-secondary min-h-[44px] min-w-[44px] px-3 select-none cursor-pointer"
                 aria-pressed={!sealedAll}
+                aria-label={sealedAll ? 'Amounts sealed — tap to allow reveal' : 'Amounts revealed — tap to seal all'}
               >
                 {sealedAll ? (
-                  <LockIcon className="h-4 w-4 text-[var(--text-muted)]" />
+                  <LockIcon className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
                 ) : (
-                  <UnlockIcon className="h-4 w-4 text-[var(--accent)]" />
+                  <UnlockIcon className="h-4 w-4 text-[var(--text)] shrink-0" />
                 )}
                 <span className="hidden sm:inline">
                   {sealedAll ? 'Sealed' : 'Revealed'}
@@ -158,25 +166,27 @@ export function Shell({
                 <button
                   type="button"
                   onClick={onDisconnect}
-                  className="btn btn-secondary font-mono-num text-xs px-3"
+                  title="Disconnect wallet"
+                  className="btn btn-secondary font-mono-num tabular-nums text-xs min-h-[44px] px-3 whitespace-nowrap select-none cursor-pointer"
                 >
-                  {shortAddr(session.address)}
+                  <span className="sm:hidden">{shortAddr(session.address, true)}</span>
+                  <span className="hidden sm:inline">{shortAddr(session.address)}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={connecting}
                   onClick={onConnect}
-                  className="btn btn-primary"
+                  className="btn btn-primary min-h-[44px] px-3.5 whitespace-nowrap select-none cursor-pointer"
                 >
-                  {connecting ? 'Connecting…' : 'Connect Wallet'}
+                  {connecting ? 'Connecting…' : 'Connect wallet'}
                 </button>
               )}
             </div>
           </div>
         </header>
 
-        <main className="flex-1 px-4 md:px-8 py-6 max-w-5xl w-full mx-auto">
+        <main className="flex-1 px-4 md:px-8 py-5 sm:py-6 max-w-5xl w-full mx-auto">
           {children}
         </main>
       </div>
@@ -195,7 +205,7 @@ export function Shell({
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onTabChange(id)}
-                className={`flex flex-col items-center justify-center gap-1 min-h-[48px] rounded-[var(--radius-md)] text-xs font-medium cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-1 min-h-[48px] rounded-[var(--radius-md)] text-xs font-medium select-none cursor-pointer ${
                   active
                     ? 'text-[var(--text)] bg-[var(--surface-raised)]'
                     : 'text-[var(--text-muted)]'
@@ -203,7 +213,7 @@ export function Shell({
               >
                 <Icon
                   className={`h-5 w-5 ${
-                    active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                    active ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
                 <span>{label}</span>
