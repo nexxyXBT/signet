@@ -8,6 +8,7 @@ import {
   VaultIcon,
   LockIcon,
   UnlockIcon,
+  XIcon,
 } from './Icons';
 import { ADDRESSES, SIGNET_VAULT_ABI } from '../lib/contracts';
 import { readClient } from '../lib/signetClient';
@@ -55,10 +56,68 @@ const PREVIEW_MODES: readonly { id: PreviewMode; label: string }[] = [
 ];
 
 const HEX_CHARS = '0123456789abcdef';
+const LINE_1_TARGET = 'Pay in silence.';
+const LINE_2_TARGET = 'Prove solvency.';
 
 function shortHandle(h: string) {
   if (!h || h.length < 18) return '0x00000000...000000';
   return `${h.slice(0, 10)}...${h.slice(-6)}`;
+}
+
+// Dual-face cipher decode: returns locked plaintext + undecoded hex tail
+function useDualCipherDecode(target: string, delayMs: number, durationMs: number) {
+  const [parts, setParts] = useState({ locked: target, scrambled: '' });
+
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setParts({ locked: target, scrambled: '' });
+      return;
+    }
+
+    let rafId = 0;
+    let startTime = 0;
+
+    const buildParts = (progress: number) => {
+      const lockedCount = Math.floor(progress * target.length);
+      const locked = target.slice(0, lockedCount);
+      let scrambled = '';
+      const step = Math.floor((progress * durationMs) / 55);
+      for (let i = lockedCount; i < target.length; i++) {
+        const ch = target[i];
+        if (ch === ' ' || ch === '.') {
+          scrambled += ch;
+        } else {
+          scrambled += HEX_CHARS[(step + i * 7) % HEX_CHARS.length];
+        }
+      }
+      return { locked, scrambled };
+    };
+
+    setParts(buildParts(0));
+
+    const timer = window.setTimeout(() => {
+      startTime = performance.now();
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / durationMs);
+        if (progress >= 1) {
+          setParts({ locked: target, scrambled: '' });
+          return;
+        }
+        setParts(buildParts(progress));
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [target, delayMs, durationMs]);
+
+  return parts;
 }
 
 export function LandingGate({
@@ -76,6 +135,23 @@ export function LandingGate({
     active: false,
   });
 
+  // 3D Core drag-inertia & shockwave refs
+  const coreSpinRef = useRef({
+    dragging: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    moved: false,
+    velY: 0,
+    velX: 0,
+  });
+  const shockwaveRef = useRef(0);
+
+  const line1 = useDualCipherDecode(LINE_1_TARGET, 220, 900);
+  const line2 = useDualCipherDecode(LINE_2_TARGET, 680, 950);
+
   const [stats, setStats] = useState<LiveStats>({
     vaultHandle: '0x00000000...000000',
     streams: 0,
@@ -85,13 +161,17 @@ export function LandingGate({
   const [displayHandle, setDisplayHandle] = useState('0x••••••••...••••••');
   const [previewMode, setPreviewMode] = useState<PreviewMode>('sealed');
   const [swapping, setSwapping] = useState(false);
+  const [copiedVault, setCopiedVault] = useState(false);
+  const [elapsedDeci, setElapsedDeci] = useState(0);
 
   const previewModeRef = useRef<PreviewMode>('sealed');
   const swapTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const handleSelectMode = (next: PreviewMode) => {
     if (next === previewMode) return;
     setSwapping(true);
+    shockwaveRef.current = 1;
     if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current);
     swapTimerRef.current = window.setTimeout(() => {
       setPreviewMode(next);
@@ -100,9 +180,37 @@ export function LandingGate({
     }, 95);
   };
 
+  const handleCycleCore = () => {
+    const idx = PREVIEW_MODES.findIndex((m) => m.id === previewMode);
+    const next = PREVIEW_MODES[(idx + 1) % PREVIEW_MODES.length].id;
+    handleSelectMode(next);
+  };
+
+  const handleCopyVault = async () => {
+    try {
+      await navigator.clipboard.writeText(ADDRESSES.signetVault);
+      setCopiedVault(true);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedVault(false), 1800);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  // Live 100ms ticker for per-second accrual preview
+  useEffect(() => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+    const id = window.setInterval(() => {
+      setElapsedDeci((n) => n + 1);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -151,7 +259,7 @@ export function LandingGate({
     };
   }, []);
 
-  // 2. Cipher-scramble decode animation when the live handle arrives
+  // 2. Cipher-scramble decode synced with the telemetry wipe
   useEffect(() => {
     if (!stats.loaded) return;
     const target = stats.vaultHandle;
@@ -162,26 +270,33 @@ export function LandingGate({
     }
 
     let frame = 0;
-    const totalFrames = 18;
-    const timer = window.setInterval(() => {
-      frame += 1;
-      const lockedCount = Math.floor((frame / totalFrames) * target.length);
-      let out = '';
-      for (let i = 0; i < target.length; i++) {
-        if (i < lockedCount || target[i] === 'x' || target[i] === '.') {
-          out += target[i];
-        } else {
-          out += HEX_CHARS[(i * 7 + frame * 3) % HEX_CHARS.length];
-        }
-      }
-      setDisplayHandle(out);
-      if (frame >= totalFrames) {
-        setDisplayHandle(target);
-        window.clearInterval(timer);
-      }
-    }, 28);
+    const totalFrames = 20;
+    let timer = 0;
 
-    return () => window.clearInterval(timer);
+    const startDelay = window.setTimeout(() => {
+      timer = window.setInterval(() => {
+        frame += 1;
+        const lockedCount = Math.floor((frame / totalFrames) * target.length);
+        let out = '';
+        for (let i = 0; i < target.length; i++) {
+          if (i < lockedCount || target[i] === 'x' || target[i] === '.') {
+            out += target[i];
+          } else {
+            out += HEX_CHARS[(i * 7 + frame * 3) % HEX_CHARS.length];
+          }
+        }
+        setDisplayHandle(out);
+        if (frame >= totalFrames) {
+          setDisplayHandle(target);
+          window.clearInterval(timer);
+        }
+      }, 28);
+    }, 1520);
+
+    return () => {
+      window.clearTimeout(startDelay);
+      window.clearInterval(timer);
+    };
   }, [stats.loaded, stats.vaultHandle]);
 
   // 3. Background Starfield + Touch Constellation Links
@@ -322,7 +437,7 @@ export function LandingGate({
     };
   }, []);
 
-  // 4. State-Linked 3D Rotating Signet Enclave Core
+  // 4. Flick-to-Spin 3D Signet Enclave Core + Coordinate Ring + State Shockwave
   useEffect(() => {
     const canvas = coreCanvasRef.current;
     if (!canvas) return;
@@ -337,7 +452,6 @@ export function LandingGate({
     let rotY = 0.4;
     let rotX = 0.35;
 
-    // Smoothly interpolated morph state driven by previewModeRef
     let outerMorph = 1.0;
     let innerMorph = 0.44;
     let orbitMorph = 1.0;
@@ -385,6 +499,8 @@ export function LandingGate({
       accent: i % 3 === 0,
     }));
 
+    const ringSegments = 40;
+
     const resizeCore = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = canvas.getBoundingClientRect();
@@ -427,6 +543,7 @@ export function LandingGate({
 
       ctx.clearRect(0, 0, width, height);
       const { nx, ny, active } = pointerRef.current;
+      const spinState = coreSpinRef.current;
       const mode = previewModeRef.current;
 
       const targetOuter = mode === 'plaintext' ? 1.15 : mode === 'attested' ? 0.96 : 1.0;
@@ -441,25 +558,63 @@ export function LandingGate({
       okBlend += (targetOk - okBlend) * lerp;
 
       if (!reducedMotion) {
-        const spin = mode === 'attested' ? 0.24 : mode === 'plaintext' ? 0.52 : 0.38;
-        rotY += dt * spin;
-        const targetRotX = active ? 0.35 + ny * 0.45 : 0.35 + Math.sin(now * 0.0006) * 0.14;
-        rotX += (targetRotX - rotX) * 0.06;
-        if (active) rotY += nx * dt * 0.45;
+        if (!spinState.dragging) {
+          const baseSpin = mode === 'attested' ? 0.24 : mode === 'plaintext' ? 0.52 : 0.38;
+          rotY += (baseSpin + spinState.velY) * dt;
+          rotX += spinState.velX * dt;
+          // Smooth inertia damping
+          spinState.velY *= Math.pow(0.08, dt);
+          spinState.velX *= Math.pow(0.08, dt);
+          const targetRotX = active ? 0.35 + ny * 0.4 : 0.35 + Math.sin(now * 0.0006) * 0.14;
+          rotX += (targetRotX - rotX) * 0.05;
+          if (active && Math.abs(spinState.velY) < 0.05) {
+            rotY += nx * dt * 0.35;
+          }
+        }
       }
 
       const cx = width * 0.5;
       const cy = height * 0.5;
-      const scale = Math.min(width, height) * 0.38;
+      const scale = Math.min(width, height) * 0.43;
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
       const cosX = Math.cos(rotX);
       const sinX = Math.sin(rotX);
 
-      // Blend accent RGB from glacier cyan (56, 189, 248) to verified emerald (52, 211, 153)
       const accR = Math.round(56 + (52 - 56) * okBlend);
       const accG = Math.round(189 + (211 - 189) * okBlend);
       const accB = Math.round(248 + (153 - 248) * okBlend);
+
+      // Subtle tilted coordinate ring around the prism
+      const ringRadius = 1.38 * outerMorph;
+      const ringTilt = 0.42;
+      const cosT = Math.cos(ringTilt);
+      const sinT = Math.sin(ringTilt);
+      ctx.beginPath();
+      for (let i = 0; i <= ringSegments; i++) {
+        const a = (i / ringSegments) * Math.PI * 2 + (reducedMotion ? 0 : now * 0.00018);
+        const rx = Math.cos(a) * ringRadius;
+        const ry = Math.sin(a) * ringRadius * sinT;
+        const rz = Math.sin(a) * ringRadius * cosT;
+        const p = project3D(rx, ry, rz, cx, cy, scale, cosY, sinY, cosX, sinX);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = `rgba(${accR}, ${accG}, ${accB}, 0.22)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // State-change shockwave ring
+      if (shockwaveRef.current > 0.01 && !reducedMotion) {
+        const progress = 1 - shockwaveRef.current;
+        const waveR = scale * (0.28 + progress * 1.15);
+        ctx.strokeStyle = `rgba(${accR}, ${accG}, ${accB}, ${shockwaveRef.current * 0.65})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+        shockwaveRef.current = Math.max(0, shockwaveRef.current - dt * 1.9);
+      }
 
       const projected = [
         ...baseOuter.map(([x, y, z]) =>
@@ -475,12 +630,12 @@ export function LandingGate({
         const a = projected[aIdx];
         const b = projected[bIdx];
         const isInner = aIdx >= 12 || bIdx >= 12;
-        const depthAlpha = Math.max(0.22, Math.min(0.95, 0.64 - (a.z + b.z) * 0.18));
+        const depthAlpha = Math.max(0.24, Math.min(0.95, 0.66 - (a.z + b.z) * 0.18));
 
         ctx.strokeStyle = isInner
           ? `rgba(${accR}, ${accG}, ${accB}, ${depthAlpha})`
-          : `rgba(148, 163, 184, ${depthAlpha * 0.78})`;
-        ctx.lineWidth = isInner ? 1.6 : 1.15;
+          : `rgba(148, 163, 184, ${depthAlpha * 0.8})`;
+        ctx.lineWidth = isInner ? 1.65 : 1.15;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
@@ -493,7 +648,7 @@ export function LandingGate({
         ctx.fillStyle = isInner
           ? `rgba(${accR}, ${accG}, ${accB}, 0.95)`
           : 'rgba(237, 242, 247, 0.85)';
-        const r = isInner ? 2.6 : 2.0;
+        const r = isInner ? 2.7 : 2.1;
         ctx.fillRect(p.x - r / 2, p.y - r / 2, r, r);
       }
 
@@ -556,7 +711,54 @@ export function LandingGate({
     pointerRef.current.active = false;
   };
 
+  // Drag-to-spin vs Tap-to-cycle handlers on the 3D Core
+  const handleCorePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = coreSpinRef.current;
+    s.dragging = true;
+    s.pointerId = e.pointerId;
+    s.startX = e.clientX;
+    s.startY = e.clientY;
+    s.lastX = e.clientX;
+    s.lastY = e.clientY;
+    s.moved = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleCorePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = coreSpinRef.current;
+    if (!s.dragging || s.pointerId !== e.pointerId) return;
+    const dx = e.clientX - s.lastX;
+    const dy = e.clientY - s.lastY;
+    s.lastX = e.clientX;
+    s.lastY = e.clientY;
+    if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > 8) {
+      s.moved = true;
+    }
+    s.velY = dx * 0.22;
+    s.velX = dy * 0.14;
+  };
+
+  const handleCorePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = coreSpinRef.current;
+    if (!s.dragging || s.pointerId !== e.pointerId) return;
+    s.dragging = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (!s.moved) {
+      handleCycleCore();
+    }
+  };
+
   const activeModeIndex = PREVIEW_MODES.findIndex((m) => m.id === previewMode);
+
+  // Live preview values
+  const liveAccrued = (4182.4 + elapsedDeci * 0.0032).toLocaleString('en-US', {
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
+  });
+  const secTick = Math.floor(elapsedDeci / 10);
+  const rollingHex = `${HEX_CHARS[(secTick * 5 + 3) % 16]}${HEX_CHARS[(secTick * 11 + 9) % 16]}${HEX_CHARS[(secTick * 7 + 1) % 16]}${HEX_CHARS[(secTick * 13 + 4) % 16]}`;
 
   return (
     <div
@@ -571,8 +773,8 @@ export function LandingGate({
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
-      {/* Top Bar (Demoted secondary CTA so Hero CTA owns the primary focus) */}
-      <header className="anim-rise relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
+      {/* Static Top Bar (Frame-1 Anchor) */}
+      <header className="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <SignetMark className="h-8 w-8 shrink-0" />
           <div>
@@ -595,20 +797,43 @@ export function LandingGate({
         </button>
       </header>
 
-      {/* Hero + State-Linked 3D Core + Unified Instrument Console */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto py-8 md:py-12 flex flex-col justify-center gap-8">
+      {/* Hero + Interactive 3D Core + Unified Instrument Console + Architecture Bus */}
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto py-8 md:py-10 flex flex-col justify-center gap-7">
         <section className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <div className="md:col-span-7 space-y-5 order-2 md:order-1">
-            <h1 className="anim-rise anim-delay-1 text-4xl sm:text-6xl md:text-7xl font-semibold tracking-[-0.03em] leading-[0.98] [text-wrap:balance]">
-              Pay in silence.
-              <span className="block text-[var(--accent)]">Prove solvency.</span>
+            <h1
+              aria-label="Pay in silence. Prove solvency."
+              className="text-4xl sm:text-6xl md:text-7xl font-semibold tracking-[-0.03em] leading-[1.06]"
+            >
+              <span className="relative block seq-line-1" aria-hidden="true">
+                <span className="invisible select-none">{LINE_1_TARGET}</span>
+                <span className="absolute inset-0 whitespace-nowrap">
+                  <span>{line1.locked}</span>
+                  {line1.scrambled && (
+                    <span className="font-mono-num font-normal opacity-45">
+                      {line1.scrambled}
+                    </span>
+                  )}
+                </span>
+              </span>
+              <span className="relative block seq-line-2 text-[var(--accent)]" aria-hidden="true">
+                <span className="invisible select-none">{LINE_2_TARGET}</span>
+                <span className="absolute inset-0 whitespace-nowrap">
+                  <span>{line2.locked}</span>
+                  {line2.scrambled && (
+                    <span className="font-mono-num font-normal opacity-45">
+                      {line2.scrambled}
+                    </span>
+                  )}
+                </span>
+              </span>
             </h1>
 
-            <p className="anim-rise anim-delay-2 text-sm sm:text-base md:text-lg text-[var(--text-muted)] max-w-[52ch] [text-wrap:pretty]">
+            <p className="seq-copy text-sm sm:text-base md:text-lg text-[var(--text-muted)] max-w-[52ch] [text-wrap:pretty]">
               Signet runs confidential payroll on BNB Chain using Zama FHEVM. Treasury reserves, per-second salaries, tax withholding, and paystubs stay encrypted on-chain while auditors verify KMS-signed runway proofs.
             </p>
 
-            <div className="anim-rise anim-delay-3 flex flex-wrap items-center gap-3 pt-1">
+            <div className="seq-cta flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 disabled={connecting}
@@ -629,18 +854,28 @@ export function LandingGate({
             </div>
           </div>
 
-          {/* Dedicated State-Linked 3D Enclave Core */}
-          <div className="md:col-span-5 order-1 md:order-2 flex items-center justify-center">
-            <canvas
-              ref={coreCanvasRef}
-              aria-hidden="true"
-              className="w-full max-w-[300px] sm:max-w-[340px] md:max-w-[400px] aspect-square"
-            />
+          {/* Interactive Flick-to-Spin / Tap-to-Cycle 3D Enclave Core */}
+          <div className="seq-core md:col-span-5 order-1 md:order-2 flex flex-col items-center justify-center">
+            <button
+              type="button"
+              onPointerDown={handleCorePointerDown}
+              onPointerMove={handleCorePointerMove}
+              onPointerUp={handleCorePointerUp}
+              onPointerCancel={handleCorePointerUp}
+              aria-label="Drag to spin or tap to cycle enclave cipher state"
+              className="w-full max-w-[330px] sm:max-w-[380px] md:max-w-[440px] aspect-square cursor-grab active:cursor-grabbing touch-none bg-transparent border-0 p-0 focus-visible:outline-2 focus-visible:outline-[var(--accent)] rounded-full"
+            >
+              <canvas
+                ref={coreCanvasRef}
+                aria-hidden="true"
+                className="w-full h-full block"
+              />
+            </button>
           </div>
         </section>
 
-        {/* Live On-Chain Enclave Strip */}
-        <div className="anim-rise anim-delay-3 well px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-num">
+        {/* Live On-Chain Enclave Strip (Clip-Path Scan Wipe) */}
+        <div className="seq-strip well px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-num">
           <div className="flex items-center gap-2">
             <span className="text-[var(--text-muted)]">Reserve handle</span>
             <span className="text-[var(--text)]">{displayHandle}</span>
@@ -655,9 +890,8 @@ export function LandingGate({
           </div>
         </div>
 
-        {/* Unified Instrument Console */}
-        <section className="anim-rise anim-delay-4 panel p-5 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Left: Protocol Index (Neutral icons, accent reserved for primary focus) */}
+        {/* Unified Instrument Console (Single entrance, no child staggers) */}
+        <section className="seq-console panel p-5 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-between gap-4">
             <div className="flex items-start gap-3">
               <VaultIcon className="h-5 w-5 text-[var(--text-muted)] shrink-0 mt-0.5" />
@@ -696,7 +930,6 @@ export function LandingGate({
             </div>
           </div>
 
-          {/* Right: Interactive Cipher Preview with Sliding Segmented Control */}
           <div className="lg:col-span-6 flex flex-col justify-between gap-4">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -753,11 +986,11 @@ export function LandingGate({
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--text-muted)]">Stream rate</span>
+                <span className="text-[var(--text-muted)]">Accrued stream</span>
                 <span className="text-[var(--text)]">
                   {previewMode === 'plaintext'
-                    ? '3,200 µ/s (20% tax)'
-                    : 'euint64(0x84c1...a5c9)'}
+                    ? `${liveAccrued} cUSDC`
+                    : `euint64(0x84c1...${rollingHex})`}
                 </span>
               </div>
 
@@ -777,14 +1010,50 @@ export function LandingGate({
             </div>
           </div>
         </section>
+
+        {/* Compact 3-Stage Architecture Bus */}
+        <section
+          aria-label="Signet protocol flow"
+          className="seq-console grid grid-cols-[auto_1fr_auto_1fr_auto] items-center gap-3 px-1 text-xs font-mono-num text-[var(--text-muted)]"
+        >
+          <div className="well px-3 py-2 text-[var(--text)]">Wrap cUSDC</div>
+          <div className="bus-rail" aria-hidden="true">
+            <div className="bus-pulse" />
+          </div>
+          <div className="well px-3 py-2 text-[var(--text)]">Stream euint64</div>
+          <div className="bus-rail" aria-hidden="true">
+            <div className="bus-pulse bus-pulse-delay" />
+          </div>
+          <div className="well px-3 py-2 text-[var(--ok)]">Attest KMS</div>
+        </section>
       </main>
 
-      {/* Footer */}
+      {/* Static Footer with One-Tap Vault Copy */}
       <footer className="relative z-10 mt-auto max-w-6xl w-full mx-auto pt-4 text-xs font-mono-num text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-2">
-        <span>
-          Vault {ADDRESSES.signetVault.slice(0, 10)}...{ADDRESSES.signetVault.slice(-6)}
-        </span>
-        <span>ERC-7984 / EIP-712 / KMS</span>
+        <button
+          type="button"
+          onClick={handleCopyVault}
+          className="min-h-[44px] inline-flex items-center gap-2 bg-transparent border-0 p-0 text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer transition-colors"
+        >
+          <span>
+            Vault {ADDRESSES.signetVault.slice(0, 10)}...{ADDRESSES.signetVault.slice(-6)}
+          </span>
+          <span className={copiedVault ? 'text-[var(--ok)]' : 'text-[var(--text-muted)]'}>
+            {copiedVault ? 'Copied' : 'Copy'}
+          </span>
+        </button>
+        <div className="flex items-center gap-4">
+          <span>ERC-7984 / EIP-712 / KMS</span>
+          <a
+            href="https://x.com/signetdotfun"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Signet on X"
+            className="btn btn-secondary min-h-[48px] min-w-[48px] px-0 inline-flex items-center justify-center text-[var(--text)]"
+          >
+            <XIcon className="h-6 w-6" />
+          </a>
+        </div>
       </footer>
     </div>
   );

@@ -249,3 +249,216 @@ a:focus-visible {
     filter: none !important;
   }
 }
+
+/* Choreographed Text Entrance */
+@keyframes signet-line-reveal {
+  from {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes signet-support-in {
+  from {
+    transform: translateY(var(--enter-y, 8px));
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.line-mask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+}
+
+.line-reveal-1 {
+  display: block;
+  animation: signet-line-reveal 520ms var(--ease-out) 0ms both;
+}
+
+.line-reveal-2 {
+  display: block;
+  animation: signet-line-reveal 500ms var(--ease-out) 90ms both;
+}
+
+.choreo-copy {
+  --enter-y: 10px;
+  animation: signet-support-in 420ms var(--ease-out) 170ms both;
+}
+
+.choreo-cta {
+  --enter-y: 8px;
+  animation: signet-support-in 380ms var(--ease-out) 230ms both;
+}
+
+.choreo-strip {
+  --enter-y: 6px;
+  animation: signet-support-in 360ms var(--ease-out) 280ms both;
+}
+
+.choreo-console {
+  --enter-y: 8px;
+  animation: signet-support-in 380ms var(--ease-out) 320ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line-reveal-1,
+  .line-reveal-2,
+  .choreo-copy,
+  .choreo-cta,
+  .choreo-strip,
+  .choreo-console {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Signet FHE Decrypt Entrance Sequence */
+@keyframes signet-core-wake {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes signet-focus-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(var(--enter-y, 8px));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes signet-scan-wipe {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes signet-console-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.seq-core {
+  animation: signet-core-wake 720ms var(--ease-out) 160ms both;
+}
+
+.seq-line-1 {
+  --enter-y: 4px;
+  animation: signet-focus-in 720ms var(--ease-out) 220ms both;
+}
+
+.seq-line-2 {
+  --enter-y: 4px;
+  animation: signet-focus-in 760ms var(--ease-out) 680ms both;
+}
+
+.seq-copy {
+  --enter-y: 8px;
+  animation: signet-focus-in 550ms var(--ease-out) 1150ms both;
+}
+
+.seq-cta {
+  --enter-y: 8px;
+  animation: signet-focus-in 500ms var(--ease-out) 1350ms both;
+}
+
+.seq-strip {
+  animation: signet-scan-wipe 550ms var(--ease-out) 1520ms both;
+}
+
+.seq-console {
+  animation: signet-console-in 550ms var(--ease-out) 1720ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seq-core,
+  .seq-line-1,
+  .seq-line-2,
+  .seq-copy,
+  .seq-cta,
+  .seq-strip,
+  .seq-console {
+    animation: none !important;
+    opacity: 1 !important;
+    filter: none !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+
+/* Architecture Bus Data Pulse */
+@keyframes signet-bus-pulse {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(350%);
+    opacity: 0;
+  }
+}
+
+.bus-rail {
+  position: relative;
+  height: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bus-pulse {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32%;
+  height: 100%;
+  background: var(--accent);
+  animation: signet-bus-pulse 2.6s linear infinite;
+}
+
+.bus-pulse-delay {
+  animation-delay: 1.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-pulse {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
