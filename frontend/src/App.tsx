@@ -18,9 +18,10 @@ import {
 
 function parseInviteFromUrl(): PendingInvite | null {
   try {
-    const params = new URLSearchParams(window.location.search);
-    const inviteId = params.get('invite');
-    const secret = params.get('secret');
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    const inviteId = hashParams.get('invite') ?? searchParams.get('invite');
+    const secret = hashParams.get('secret') ?? searchParams.get('secret');
     if (inviteId !== null && /^\d+$/.test(inviteId) && secret && /^0x[a-fA-F0-9]{64}$/.test(secret)) {
       return { inviteId, secret: secret as Hex };
     }
@@ -142,6 +143,7 @@ export default function App() {
           onDisconnect={handleDisconnect}
           sealedAll={sealedAll}
           onToggleSealAll={() => setSealedAll((s) => !s)}
+          role={profile?.role}
         >
           {profile && (
             <div className="well px-4 py-2.5 mb-5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -176,7 +178,7 @@ export default function App() {
             />
           )}
           {activeTab === 'streams' && (
-            <StreamsView session={session} sealedAll={sealedAll} />
+            <StreamsView session={session} sealedAll={sealedAll} defaultTaxPercent={project?.default_tax_percent} />
           )}
           {activeTab === 'mypay' && (
             <MyPayView

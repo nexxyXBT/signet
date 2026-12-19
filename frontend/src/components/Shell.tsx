@@ -10,6 +10,7 @@ import {
   EnclaveIcon,
 } from './Icons';
 import type { SignetSession } from '../lib/signetClient';
+import type { UserRole } from '../lib/supabase';
 import { ADDRESSES } from '../lib/contracts';
 
 export type NavTab = 'treasury' | 'streams' | 'mypay' | 'solvency';
@@ -30,6 +31,7 @@ interface ShellProps {
   onDisconnect: () => void;
   sealedAll: boolean;
   onToggleSealAll: () => void;
+  role?: UserRole;
   children: ReactNode;
 }
 
@@ -46,8 +48,13 @@ export function Shell({
   onDisconnect,
   sealedAll,
   onToggleSealAll,
+  role,
   children,
 }: ShellProps) {
+  const visibleItems =
+    role === 'employee'
+      ? NAV_ITEMS.filter((item) => item.id === 'mypay' || item.id === 'solvency')
+      : NAV_ITEMS;
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)] flex flex-col md:flex-row">
       {/* Desktop Sidebar */}
@@ -66,7 +73,7 @@ export function Shell({
           </div>
 
           <nav aria-label="Primary" className="space-y-1.5">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            {visibleItems.map(({ id, label, icon: Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -179,8 +186,8 @@ export function Shell({
         aria-label="Mobile"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--line)] bg-[var(--surface)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-4 gap-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+        <div className={`grid ${visibleItems.length === 2 ? 'grid-cols-2' : 'grid-cols-4'} gap-1`}>
+          {visibleItems.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button

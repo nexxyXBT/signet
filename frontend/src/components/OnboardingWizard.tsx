@@ -26,8 +26,9 @@ function parseClaimLink(raw: string): PendingInvite | null {
     const url = trimmed.startsWith('http')
       ? new URL(trimmed)
       : new URL(trimmed, window.location.origin);
-    const inviteId = url.searchParams.get('invite');
-    const secret = url.searchParams.get('secret');
+    const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+    const inviteId = hashParams.get('invite') ?? url.searchParams.get('invite');
+    const secret = hashParams.get('secret') ?? url.searchParams.get('secret');
     if (inviteId !== null && /^\d+$/.test(inviteId) && secret && /^0x[a-fA-F0-9]{64}$/.test(secret)) {
       return { inviteId, secret: secret as Hex };
     }
@@ -56,7 +57,7 @@ export function OnboardingWizard({
   // Employee step 3
   const [claimLinkInput, setClaimLinkInput] = useState(
     initialInvite
-      ? `${window.location.origin}/?invite=${initialInvite.inviteId}&secret=${initialInvite.secret}`
+      ? `${window.location.origin}/#invite=${initialInvite.inviteId}&secret=${initialInvite.secret}`
       : '',
   );
   const [saving, setSaving] = useState(false);
@@ -131,7 +132,7 @@ export function OnboardingWizard({
       if (!skipClaim && claimLinkInput.trim()) {
         const parsed = parseClaimLink(claimLinkInput);
         if (!parsed) {
-          toast.error('Invalid claim link format. Paste the full ?invite=...&secret=... URL.', {
+          toast.error('Invalid claim link format. Paste the full #invite=...&secret=... URL.', {
             id: toastId,
           });
           setSaving(false);
@@ -356,7 +357,7 @@ export function OnboardingWizard({
                 type="text"
                 value={claimLinkInput}
                 onChange={(e) => setClaimLinkInput(e.target.value)}
-                placeholder="https://.../?invite=0&secret=0x..."
+                placeholder="https://.../#invite=0&secret=0x..."
                 className="field font-mono-num w-full text-xs"
               />
             </div>

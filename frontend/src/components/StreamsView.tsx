@@ -23,6 +23,7 @@ import { readClient, type SignetSession } from '../lib/signetClient';
 interface StreamsViewProps {
   session: SignetSession | null;
   sealedAll: boolean;
+  defaultTaxPercent?: number;
 }
 
 interface OnChainStream {
@@ -75,13 +76,13 @@ function generateSecretHex(): Hex {
   return toHex(bytes);
 }
 
-export function StreamsView({ session, sealedAll }: StreamsViewProps) {
+export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsViewProps) {
   const [mode, setMode] = useState<'invite' | 'direct'>('invite');
   const [positionTag, setPositionTag] = useState('');
   const [employee, setEmployee] = useState('');
   const [label, setLabel] = useState('');
   const [rateMicro, setRateMicro] = useState('1000');
-  const [taxPercent, setTaxPercent] = useState('20');
+  const [taxPercent, setTaxPercent] = useState(() => (defaultTaxPercent !== undefined ? String(defaultTaxPercent) : '20'));
   const [maxCapUsdc, setMaxCapUsdc] = useState('10000');
   const [active, setActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -351,7 +352,7 @@ export function StreamsView({ session, sealedAll }: StreamsViewProps) {
 
         await readClient.waitForTransactionReceipt({ hash });
 
-        const inviteUrl = `${window.location.origin}/?invite=${nextId.toString()}&secret=${secret}`;
+        const inviteUrl = `${window.location.origin}/#invite=${nextId.toString()}&secret=${secret}`;
         setGeneratedLink({ tag, url: inviteUrl });
         setPositionTag('');
         toast.success(`Position invite created for "${tag}"`, { id: toastId });
