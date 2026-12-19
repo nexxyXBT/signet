@@ -63,7 +63,6 @@ interface DecryptedSlot {
 }
 
 const DECIMALS = 6;
-const LABELS_KEY = 'signet_role_labels_v1';
 const STATUS_LABELS = ['Pending', 'Claimed', 'Revoked'] as const;
 
 function shortAddr(addr: string) {
@@ -97,13 +96,7 @@ export function StreamsView({ session, sealedAll }: StreamsViewProps) {
   const [loading, setLoading] = useState(false);
   const [decryptedMap, setDecryptedMap] = useState<Record<string, DecryptedStream>>({});
   const [decryptingAddr, setDecryptingAddr] = useState<string | null>(null);
-  const [labels, setLabels] = useState<Record<string, string>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(LABELS_KEY) || '{}');
-    } catch {
-      return {};
-    }
-  });
+  const [labels, setLabels] = useState<Record<string, string>>({});
 
   const monthlyEstimate = ((Number(rateMicro) || 0) * 30 * 86400) / 1e6;
 
@@ -415,11 +408,7 @@ export function StreamsView({ session, sealedAll }: StreamsViewProps) {
       if (label.trim()) {
         const nextLabels = { ...labels, [employee.toLowerCase()]: label.trim() };
         setLabels(nextLabels);
-        try {
-          localStorage.setItem(LABELS_KEY, JSON.stringify(nextLabels));
-        } catch {
-          // ignore
-        }
+        
       }
 
       toast.success(`Encrypted stream saved for ${shortAddr(employee)}`, { id: toastId });

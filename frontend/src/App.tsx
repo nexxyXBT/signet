@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react';
 import type { Hex } from 'viem';
 import { Toaster, toast } from 'sonner';
 import { LandingGate } from './components/LandingGate';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import { Shell, type NavTab } from './components/Shell';
 import { TreasuryView } from './components/TreasuryView';
 import { StreamsView } from './components/StreamsView';
 import { MyPayView, type PendingInvite } from './components/MyPayView';
 import { SolvencyView } from './components/SolvencyView';
 import { connectSignet, type SignetSession } from './lib/signetClient';
+import {
+  fetchProfile,
+  fetchProject,
+  type EmployerProject,
+  type UserProfile,
+} from './lib/supabase';
 
 function parseInviteFromUrl(): PendingInvite | null {
   try {
@@ -26,15 +33,17 @@ function parseInviteFromUrl(): PendingInvite | null {
 export default function App() {
   const initialInvite = parseInviteFromUrl();
   const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(initialInvite);
-  const [enteredApp, setEnteredApp] = useState(Boolean(initialInvite));
+  const [enteredApp, setEnteredApp] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>(initialInvite ? 'mypay' : 'treasury');
   const [session, setSession] = useState<SignetSession | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [project, setProject] = useState<EmployerProject | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [sealedAll, setSealedAll] = useState(true);
 
   useEffect(() => {
     if (initialInvite) {
-      toast('Position invite detected — connect a wallet to accept');
+      toast('Position invite detected — connect your wallet to set up your profile');
     }
   }, []);
 
@@ -52,8 +61,24 @@ export default function App() {
     try {
       const next = await connectSignet();
       setSession(next);
-      setEnteredApp(true);
-      toast.success('Enclave session active');
+
+      const existingProfile = await fetchProfile(next.address);
+      setProfile(existingProfile);
+
+      if (existingProfile?.onboarding_completed) {
+        if (existingProfile.role === 'employer') {
+          const existingProject = await fetchProject(next.address);
+          setProject(existingProject);
+          setActiveTab(pendingInvite ? 'mypay' : 'treasury');
+        } else {
+          setActiveTab('mypay');
+        }
+        setEnteredApp(true);
+        toast.success(`Welcome back, ${existingProfile.display_name}`);
+      } else {
+        setEnteredApp(false);
+        toast('Complete your profile setup to enter');
+      }
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Wallet connection failed');
     } finally {
@@ -61,12 +86,24 @@ export default function App() {
     }
   }
 
+  function handleOnboardingComplete(nextProfile: UserProfile, nextProject: EmployerProject | null) {
+    setProfile(nextProfile);
+    setProject(nextProject);
+    setActiveTab(nextProfile.role === 'employee' ? 'mypay' : 'streams');
+    handleClearInvite();
+    setEnteredApp(true);
+  }
+
   function handleDisconnect() {
     setSession(null);
+    setProfile(null);
+    setProject(null);
     setSealedAll(true);
     setEnteredApp(false);
     toast('Session sealed and disconnected');
   }
+
+  const needsOnboarding = Boolean(session && (!profile || !profile.onboarding_completed));
 
   return (
     <>
@@ -82,7 +119,14 @@ export default function App() {
         }}
       />
 
-      {!enteredApp ? (
+      {needsOnboarding && session ? (
+        <OnboardingWizard
+          session={session}
+          initialInvite={pendingInvite}
+          onComplete={handleOnboardingComplete}
+          onDisconnect={handleDisconnect}
+        />
+      ) : !enteredApp ? (
         <LandingGate
           connecting={connecting}
           onConnect={handleConnect}
@@ -99,6 +143,31 @@ export default function App() {
           sealedAll={sealedAll}
           onToggleSealAll={() => setSealedAll((s) => !s)}
         >
+          {profile && (
+            <div className="well px-4 py-2.5 mb-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3">
+                {profile.avatar_url ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt={profile.display_name}
+                    className="h-7 w-7 rounded-full object-cover border border-[var(--line)]"
+                  />
+                ) : (
+                  <div className="h-7 w-7 rounded-full bg-[var(--surface)] border border-[var(--line)] flex items-center justify-center font-semibold text-[var(--accent)]">
+                    {profile.display_name[0]?.toUpperCase()}
+                  </div>
+                )}
+                <div>
+                  <span className="font-semibold text-[var(--text)]">{profile.display_name}</span>
+                  <span className="text-[var(--text-muted)]"> · {profile.role === 'employer' ? (project?.name || 'Employer') : 'Employee'}</span>
+                </div>
+              </div>
+              <span className="font-mono-num uppercase tracking-wider text-[var(--accent)]">
+                {profile.role}
+              </span>
+            </div>
+          )}
+
           {activeTab === 'treasury' && (
             <TreasuryView
               session={session}
