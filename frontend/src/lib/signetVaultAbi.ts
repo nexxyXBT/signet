@@ -42,6 +42,21 @@ export const SIGNET_VAULT_ABI = [
   },
   {
     "inputs": [],
+    "name": "InviteCommitMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InviteCommitRequired",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InviteCommitTooRecent",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InviteNotClaimed",
     "type": "error"
   },
@@ -226,6 +241,25 @@ export const SIGNET_VAULT_ABI = [
       }
     ],
     "name": "PositionInviteClaimed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "blockNumber",
+        "type": "uint64"
+      }
+    ],
+    "name": "PositionInviteCommitted",
     "type": "event"
   },
   {
@@ -501,6 +535,19 @@ export const SIGNET_VAULT_ABI = [
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "INVITE_COMMIT_DELAY",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -528,6 +575,24 @@ export const SIGNET_VAULT_ABI = [
         "type": "uint256"
       }
     ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "inviteId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "commitment",
+        "type": "bytes32"
+      }
+    ],
+    "name": "commitPositionInvite",
+    "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
   },
@@ -680,6 +745,35 @@ export const SIGNET_VAULT_ABI = [
         "internalType": "address[]",
         "name": "",
         "type": "address[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "offset",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "limit",
+        "type": "uint256"
+      }
+    ],
+    "name": "getEmployeesPage",
+    "outputs": [
+      {
+        "internalType": "address[]",
+        "name": "page",
+        "type": "address[]"
+      },
+      {
+        "internalType": "uint256",
+        "name": "total",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -862,6 +956,82 @@ export const SIGNET_VAULT_ABI = [
         "internalType": "struct SignetVault.PositionSlotView[]",
         "name": "slots",
         "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "offset",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "limit",
+        "type": "uint256"
+      }
+    ],
+    "name": "getPositionSlotsPage",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "positionTag",
+            "type": "string"
+          },
+          {
+            "internalType": "uint64",
+            "name": "createdAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "claimedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "enum SignetVault.InviteStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "euint64",
+            "name": "ratePerSecond",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "taxBps",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "euint64",
+            "name": "maxCap",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "ebool",
+            "name": "isActive",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct SignetVault.PositionSlotView[]",
+        "name": "page",
+        "type": "tuple[]"
+      },
+      {
+        "internalType": "uint256",
+        "name": "total",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",

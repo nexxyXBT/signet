@@ -101,10 +101,19 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
 
     uint256 public nextPositionInviteId;
     mapping(uint256 => PositionInvite) private _positionInvites;
+    uint256 public constant INVITE_COMMIT_DELAY = 1;
+
+    struct InviteCommit {
+        bytes32 commitment;
+        uint64 blockNumber;
+    }
+
+    mapping(uint256 => mapping(address => InviteCommit)) private _inviteCommits;
     mapping(uint256 => address) private _inviteEmployee;
     mapping(address => string) private _employeePositionTag;
 
     event PositionInviteCreated(uint256 indexed inviteId, string positionTag, uint64 timestamp);
+    event PositionInviteCommitted(uint256 indexed inviteId, uint64 blockNumber);
     event PositionInviteClaimed(uint256 indexed inviteId, string positionTag, uint64 timestamp);
     event PositionInviteRevoked(uint256 indexed inviteId, uint64 timestamp);
     event PositionStatusUpdated(uint256 indexed inviteId, uint64 timestamp);
@@ -128,6 +137,9 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
     error ProofNotPending();
     error InvalidPositionTag();
     error InvalidInviteSecret();
+    error InviteCommitRequired();
+    error InviteCommitTooRecent();
+    error InviteCommitMismatch();
     error InviteNotFound();
     error InviteNotPending();
     error InviteNotClaimed();
@@ -305,14 +317,34 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
         emit PositionInviteRevoked(inviteId, uint64(block.timestamp));
     }
 
-    /// @notice Employee accepts a one-time position invite link, binding their wallet and receiving FHE ACL rights.
+    /// @notice Step 1 of anti-front-running invite acceptance: commit keccak256(abi.encodePacked(msg.sender, secret)).
+    function commitPositionInvite(uint256 inviteId, bytes32 commitment) external {
+        if (inviteId >= nextPositionInviteId) revert InviteNotFound();
+        if (_positionInvites[inviteId].status != InviteStatus.Pending) revert InviteNotPending();
+        if (commitment == bytes32(0)) revert InviteCommitMismatch();
+
+        _inviteCommits[inviteId][msg.sender] = InviteCommit({
+            commitment: commitment,
+            blockNumber: uint64(block.number)
+        });
+        emit PositionInviteCommitted(inviteId, uint64(block.number));
+    }
+
+    /// @notice Step 2: Employee reveals secret after INVITE_COMMIT_DELAY blocks to bind wallet and receive FHE ACL rights.
     function acceptPositionInvite(uint256 inviteId, bytes32 secret) external nonReentrant {
         if (inviteId >= nextPositionInviteId) revert InviteNotFound();
         PositionInvite storage inv = _positionInvites[inviteId];
         if (inv.status != InviteStatus.Pending) revert InviteNotPending();
+
+        InviteCommit memory c = _inviteCommits[inviteId][msg.sender];
+        if (c.commitment == bytes32(0)) revert InviteCommitRequired();
+        if (block.number < uint256(c.blockNumber) + INVITE_COMMIT_DELAY) revert InviteCommitTooRecent();
+        if (c.commitment != keccak256(abi.encodePacked(msg.sender, secret))) revert InviteCommitMismatch();
+
         if (keccak256(abi.encodePacked(secret)) != inv.secretHash) revert InvalidInviteSecret();
         if (_streams[msg.sender].exists) revert StreamAlreadyExists();
 
+        delete _inviteCommits[inviteId][msg.sender];
         inv.status = InviteStatus.Claimed;
         inv.claimedAt = uint64(block.timestamp);
         _inviteEmployee[inviteId] = msg.sender;
@@ -535,6 +567,49 @@ contract SignetVault is ZamaMultiChainConfig, Ownable, ReentrancyGuard {
 
     function getEmployees() external view returns (address[] memory) {
         return _employees;
+    }
+
+    function getEmployeesPage(uint256 offset, uint256 limit)
+        external
+        view
+        returns (address[] memory page, uint256 total)
+    {
+        total = _employees.length;
+        if (offset >= total || limit == 0) return (new address[](0), total);
+        uint256 end = offset + limit;
+        if (end > total) end = total;
+        uint256 size = end - offset;
+        page = new address[](size);
+        for (uint256 i = 0; i < size; i++) {
+            page[i] = _employees[offset + i];
+        }
+    }
+
+    function getPositionSlotsPage(uint256 offset, uint256 limit)
+        external
+        view
+        returns (PositionSlotView[] memory page, uint256 total)
+    {
+        total = nextPositionInviteId;
+        if (offset >= total || limit == 0) return (new PositionSlotView[](0), total);
+        uint256 end = offset + limit;
+        if (end > total) end = total;
+        uint256 size = end - offset;
+        page = new PositionSlotView[](size);
+        for (uint256 i = 0; i < size; i++) {
+            PositionInvite storage inv = _positionInvites[offset + i];
+            page[i] = PositionSlotView({
+                id: inv.id,
+                positionTag: inv.positionTag,
+                createdAt: inv.createdAt,
+                claimedAt: inv.claimedAt,
+                status: inv.status,
+                ratePerSecond: inv.ratePerSecond,
+                taxBps: inv.taxBps,
+                maxCap: inv.maxCap,
+                isActive: inv.isActive
+            });
+        }
     }
 
     function getRunwayProof(uint256 proofId) external view returns (RunwayProof memory) {

@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import type { Hex } from 'viem';
+import { encodePacked, keccak256, type Hex } from 'viem';
 import { toast } from 'sonner';
 import { ADDRESSES, SIGNET_VAULT_ABI } from '../lib/contracts';
 import { readClient, type SignetSession } from '../lib/signetClient';
 import {
-  uploadAvatar,
-  upsertProfile,
-  upsertProject,
+  saveSignedProfile,
   type EmployerProject,
   type UserProfile,
   type UserRole,
@@ -90,28 +88,18 @@ export function OnboardingWizard({
     }
 
     setSaving(true);
-    const toastId = toast.loading('Setting up your employer workspace…');
+    const toastId = toast.loading('Sign message in wallet to authorize workspace…');
     try {
-      let avatarUrl: string | null = null;
-      if (avatarFile) {
-        avatarUrl = await uploadAvatar(session.address, avatarFile);
-      }
-
-      const profile = await upsertProfile({
-        wallet_address: session.address,
+      const { profile, project } = await saveSignedProfile({
+        session,
         role: 'employer',
-        display_name: displayName.trim(),
-        avatar_url: avatarUrl,
-        onboarding_completed: true,
+        displayName,
+        avatarFile,
+        projectName,
+        defaultTaxPercent: Math.min(100, Math.max(0, Number(defaultTax) || 0)),
       });
 
-      const project = await upsertProject({
-        employer_wallet: session.address,
-        name: projectName.trim(),
-        default_tax_percent: Math.min(100, Math.max(0, Number(defaultTax) || 0)),
-      });
-
-      toast.success(`Workspace "${project.name}" ready`, { id: toastId });
+      toast.success(`Workspace "${project?.name || projectName.trim()}" ready`, { id: toastId });
       onComplete(profile, project);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save workspace', { id: toastId });
@@ -122,12 +110,8 @@ export function OnboardingWizard({
 
   async function handleFinishEmployee(skipClaim: boolean) {
     setSaving(true);
-    const toastId = toast.loading('Saving your employee profile…');
+    const toastId = toast.loading('Preparing your employee profile…');
     try {
-      let avatarUrl: string | null = null;
-      if (avatarFile) {
-        avatarUrl = await uploadAvatar(session.address, avatarFile);
-      }
 
       if (!skipClaim && claimLinkInput.trim()) {
         const parsed = parseClaimLink(claimLinkInput);
@@ -139,7 +123,21 @@ export function OnboardingWizard({
           return;
         }
 
-        toast.loading('Binding wallet to confidential position on-chain…', { id: toastId });
+        toast.loading('Step 1/2: Committing invite hash (anti-front-run)…', { id: toastId });
+        const commitment = keccak256(
+          encodePacked(['address', 'bytes32'], [session.address, parsed.secret]),
+        );
+        const commitHash = await session.walletClient.writeContract({
+          address: ADDRESSES.signetVault,
+          abi: SIGNET_VAULT_ABI,
+          functionName: 'commitPositionInvite',
+          args: [BigInt(parsed.inviteId), commitment],
+          account: session.address,
+          chain: session.walletClient.chain,
+        });
+        await readClient.waitForTransactionReceipt({ hash: commitHash, confirmations: 2 });
+
+        toast.loading('Step 2/2: Revealing secret & binding wallet…', { id: toastId });
         const hash = await session.walletClient.writeContract({
           address: ADDRESSES.signetVault,
           abi: SIGNET_VAULT_ABI,
@@ -151,12 +149,12 @@ export function OnboardingWizard({
         await readClient.waitForTransactionReceipt({ hash });
       }
 
-      const profile = await upsertProfile({
-        wallet_address: session.address,
+      toast.loading('Sign message in wallet to save profile…', { id: toastId });
+      const { profile } = await saveSignedProfile({
+        session,
         role: 'employee',
-        display_name: displayName.trim(),
-        avatar_url: avatarUrl,
-        onboarding_completed: true,
+        displayName,
+        avatarFile,
       });
 
       toast.success('Employee profile ready', { id: toastId });

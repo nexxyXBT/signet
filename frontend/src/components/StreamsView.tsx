@@ -104,17 +104,19 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [rawSlots, emps] = await Promise.all([
+      const [[rawSlots], [emps]] = await Promise.all([
         readClient.readContract({
           address: ADDRESSES.signetVault,
           abi: SIGNET_VAULT_ABI,
-          functionName: 'getPositionSlots',
-        }) as Promise<any[]>,
+          functionName: 'getPositionSlotsPage',
+          args: [0n, 50n],
+        }) as Promise<[any[], bigint]>,
         readClient.readContract({
           address: ADDRESSES.signetVault,
           abi: SIGNET_VAULT_ABI,
-          functionName: 'getEmployees',
-        }) as Promise<Address[]>,
+          functionName: 'getEmployeesPage',
+          args: [0n, 50n],
+        }) as Promise<[Address[], bigint]>,
       ]);
 
       setSlots(

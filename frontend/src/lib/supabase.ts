@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import type { SignetSession } from './signetClient';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
@@ -33,21 +34,6 @@ export async function fetchProfile(wallet: string): Promise<UserProfile | null> 
   return data as UserProfile | null;
 }
 
-export async function upsertProfile(profile: UserProfile): Promise<UserProfile> {
-  const payload = {
-    ...profile,
-    wallet_address: profile.wallet_address.toLowerCase(),
-  };
-  const { data, error } = await supabase
-    .from('profiles')
-    .upsert(payload, { onConflict: 'wallet_address' })
-    .select('wallet_address, role, display_name, avatar_url, onboarding_completed')
-    .single();
-
-  if (error) throw error;
-  return data as UserProfile;
-}
-
 export async function fetchProject(employerWallet: string): Promise<EmployerProject | null> {
   const { data, error } = await supabase
     .from('projects')
@@ -59,38 +45,74 @@ export async function fetchProject(employerWallet: string): Promise<EmployerProj
   return data as EmployerProject | null;
 }
 
-export async function upsertProject(input: {
-  employer_wallet: string;
-  name: string;
-  default_tax_percent: number;
-}): Promise<EmployerProject> {
-  const { data, error } = await supabase
-    .from('projects')
-    .upsert(
-      {
-        employer_wallet: input.employer_wallet.toLowerCase(),
-        name: input.name.trim(),
-        default_tax_percent: input.default_tax_percent,
-      },
-      { onConflict: 'employer_wallet' },
-    )
-    .select('id, employer_wallet, name, default_tax_percent')
-    .single();
-
-  if (error) throw error;
-  return data as EmployerProject;
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read avatar file'));
+    reader.readAsDataURL(file);
+  });
 }
 
-export async function uploadAvatar(wallet: string, file: File): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
-  const path = `${wallet.toLowerCase()}/avatar-${Date.now()}.${ext}`;
+export async function saveSignedProfile(input: {
+  session: SignetSession;
+  role: UserRole;
+  displayName: string;
+  avatarFile?: File | null;
+  projectName?: string;
+  defaultTaxPercent?: number;
+}): Promise<{ profile: UserProfile; project: EmployerProject | null }> {
+  const wallet = input.session.address.toLowerCase();
+  const displayName = input.displayName.trim();
+  const timestamp = Date.now();
 
-  const { error } = await supabase.storage
-    .from('avatars')
-    .upload(path, file, { upsert: true, contentType: file.type });
+  const message = [
+    'SignetVault Profile Authorization',
+    `Wallet: ${wallet}`,
+    `Role: ${input.role}`,
+    `Name: ${displayName}`,
+    `Timestamp: ${timestamp}`,
+  ].join('\n');
 
-  if (error) throw error;
+  const signature = await input.session.walletClient.signMessage({
+    account: input.session.address,
+    message,
+  });
 
-  const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-  return data.publicUrl;
+  let avatar_base64: string | undefined;
+  let avatar_mime: string | undefined;
+  if (input.avatarFile) {
+    avatar_base64 = await fileToBase64(input.avatarFile);
+    avatar_mime = input.avatarFile.type;
+  }
+
+  const res = await fetch(`${supabaseUrl}/functions/v1/signet-profile`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: supabaseAnonKey,
+    },
+    body: JSON.stringify({
+      wallet_address: wallet,
+      role: input.role,
+      display_name: displayName,
+      timestamp,
+      signature,
+      avatar_base64,
+      avatar_mime,
+      project_name: input.projectName?.trim(),
+      default_tax_percent: input.defaultTaxPercent,
+    }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || `Profile authorization failed (${res.status})`);
+  }
+
+  return payload as { profile: UserProfile; project: EmployerProject | null };
 }

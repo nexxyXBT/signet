@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatUnits, type Hex } from 'viem';
+import { encodePacked, formatUnits, keccak256, type Hex } from 'viem';
 import NumberFlow from '@number-flow/react';
 import { toast } from 'sonner';
 import {
@@ -166,8 +166,22 @@ export function MyPayView({
       return;
     }
     setAcceptingInvite(true);
-    const toastId = toast.loading('Binding wallet to confidential position…');
+    const toastId = toast.loading('Step 1/2: Committing invite hash (anti-front-run)…');
     try {
+      const commitment = keccak256(
+        encodePacked(['address', 'bytes32'], [session.address, pendingInvite.secret]),
+      );
+      const commitHash = await session.walletClient.writeContract({
+        address: ADDRESSES.signetVault,
+        abi: SIGNET_VAULT_ABI,
+        functionName: 'commitPositionInvite',
+        args: [BigInt(pendingInvite.inviteId), commitment],
+        account: session.address,
+        chain: session.walletClient.chain,
+      });
+      await readClient.waitForTransactionReceipt({ hash: commitHash, confirmations: 2 });
+
+      toast.loading('Step 2/2: Revealing secret & binding wallet…', { id: toastId });
       const hash = await session.walletClient.writeContract({
         address: ADDRESSES.signetVault,
         abi: SIGNET_VAULT_ABI,

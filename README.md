@@ -6,7 +6,7 @@ SignetVault is a confidential payroll and treasury protocol built on **BNB Smart
 
 | Contract | Address | Network |
 | :--- | :--- | :--- |
-| **SignetVault** | 0xd174033733f44f353a12ff78ffbe6ec8d912dca0 | BSC Testnet (Chain ID 97) |
+| **SignetVault** | 0x5c527bc1d57e730ba9b1b058d00e5c96b565e105 | BSC Testnet (Chain ID 97) |
 | **cUSDCMock (ERC-7984)** | 0xbD875FBC6048461f703691793049Da082CeF9e78 | BSC Testnet (Chain ID 97) |
 | **USDCMock (ERC-20)** | 0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC | BSC Testnet (Chain ID 97) |
 
@@ -35,10 +35,11 @@ SignetVault is a confidential payroll and treasury protocol built on **BNB Smart
 4. **KMS-Verified Runway Solvency Proofs:** Employers prove treasuryBalance >= totalBurnRate * horizonDays without revealing either number.
 5. **Role-Based Onboarding (Supabase):** First-time users choose **Employer** or **Employee**, configure their profile/project, or paste a claim link to enter their dedicated workspace.
 
-## Mainnet Hardening Roadmap
-* **Commit-Reveal Invite Acceptance:** Prevent mempool front-running of acceptPositionInvite(inviteId, secret) on public mempools.
-* **SIWE / EIP-191 Authenticated Supabase RLS:** Replace testnet open anon policies with signature-verified Edge Function writes.
-* **Paginated Roster Getters:** Add offset/limit pagination to getPositionSlots and getEmployees for large organizations.
+## Security & Audit Hardening
+* **Anti-Front-Running Commit-Reveal (Live):** `commitPositionInvite(inviteId, keccak256(abi.encodePacked(msg.sender, secret)))` enforces a block-delay commitment before `acceptPositionInvite` can reveal the secret.
+* **Paginated On-Chain Getters (Live):** `getPositionSlotsPage(offset, limit)` and `getEmployeesPage(offset, limit)` prevent unbounded RPC gas/size DoS.
+* **Hash-Fragment Secrets (Live):** Invite secrets travel in `#invite=...` so browsers never leak them to servers or `Referer` headers.
+* **EIP-191 Signed Supabase Auth (Live):** Open anon writes are disabled via RLS; `profiles`, `projects`, and `avatars` mutations execute through the `signet-profile` Edge Function after `viem` `verifyMessage` signature and 5-minute timestamp validation.
 
 ## Local Development
 

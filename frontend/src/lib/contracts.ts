@@ -5,7 +5,7 @@ export const BSC_TESTNET_CHAIN_ID = 97;
 export const BSC_TESTNET_RPC = 'https://data-seed-prebsc-1-s1.bnbchain.org:8545';
 
 export const ADDRESSES = {
-  signetVault: '0xd174033733f44f353a12ff78ffbe6ec8d912dca0' as Address,
+  signetVault: '0x5c527bc1d57e730ba9b1b058d00e5c96b565e105' as Address,
   usdcMock: '0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC' as Address,
   cUsdcMock: '0xbD875FBC6048461f703691793049Da082CeF9e78' as Address,
 } as const;

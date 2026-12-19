@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { network } from 'hardhat';
-import { keccak256, type Address, type Hex } from 'viem';
+import { encodePacked, keccak256, type Address, type Hex } from 'viem';
 
 const BPS_DENOM = 10_000n;
 const ONE_DAY = 86_400n;
@@ -15,6 +15,12 @@ void describe('SignetVault', async function () {
   const testClient = await viem.getTestClient();
 
   async function deployFixture() {
+    const nowSec = BigInt(Math.floor(Date.now() / 1000)) + 120n;
+    const latest = await publicClient.getBlock();
+    if (latest.timestamp < nowSec) {
+      await testClient.setNextBlockTimestamp({ timestamp: nowSec });
+      await testClient.mine({ blocks: 1 });
+    }
     const token = await viem.deployContract('MockConfidentialUSDC');
     const vault = await viem.deployContract('SignetVault', [
       token.address,
@@ -416,7 +422,7 @@ void describe('SignetVault', async function () {
     assert.equal(insolventFinal.verifiedSolvent, false);
   });
 
-  void it('supports address-blind position invite links from creation to claim and revocation', async function () {
+  void it('supports commit-reveal position invite links, blocks front-running, and paginates slots', async function () {
     const { token, vault } = await deployFixture();
     await token.write.mintPlaintext([owner.account.address, 500_000_000n]);
     await fund(vault, 500_000_000n);
@@ -449,27 +455,40 @@ void describe('SignetVault', async function () {
       { account: owner.account },
     );
 
-    const slotsBefore = await vault.read.getPositionSlots();
-    assert.equal(slotsBefore.length, 1);
-    assert.equal(slotsBefore[0].positionTag, 'Protocol Engineer');
-    assert.equal(slotsBefore[0].status, 0); // Pending
+    const [pageBefore, totalBefore] = await vault.read.getPositionSlotsPage([0n, 10n]);
+    assert.equal(totalBefore, 1n);
+    assert.equal(pageBefore.length, 1);
+    assert.equal(pageBefore[0].positionTag, 'Protocol Engineer');
+    assert.equal(pageBefore[0].status, 0); // Pending
 
-    // Wrong secret must revert
+    // Accepting without committing first must revert (anti-front-run)
+    await assert.rejects(
+      vault.write.acceptPositionInvite([0n, secret], { account: employee.account }),
+    );
+
+    // Employee commits keccak256(abi.encodePacked(employee, secret))
+    const empCommit = keccak256(
+      encodePacked(['address', 'bytes32'], [employee.account.address, secret]),
+    );
+    await vault.write.commitPositionInvite([0n, empCommit], { account: employee.account });
+    await testClient.mine({ blocks: 1 });
+
+    // Front-runner (stranger) copying secret without their own commit must revert
+    await assert.rejects(
+      vault.write.acceptPositionInvite([0n, secret], { account: stranger.account }),
+    );
+
+    // Wrong secret from committed employee must revert
     await assert.rejects(
       vault.write.acceptPositionInvite([0n, wrongSecret], { account: employee.account }),
     );
 
-    // Employee accepts invite with valid secret
+    // Employee reveals valid secret and binds wallet
     await vault.write.acceptPositionInvite([0n, secret], { account: employee.account });
 
     const slotsAfter = await vault.read.getPositionSlots();
     assert.equal(slotsAfter[0].status, 1); // Claimed
     assert.equal(await vault.read.getEmployeePositionTag([employee.account.address]), 'Protocol Engineer');
-
-    // Replay on claimed invite must revert
-    await assert.rejects(
-      vault.write.acceptPositionInvite([0n, secret], { account: stranger.account }),
-    );
 
     // Advance time and claim salary
     const blk = await publicClient.getBlock();
@@ -480,7 +499,7 @@ void describe('SignetVault', async function () {
     const stubIds = await vault.read.getEmployeePaystubIds([employee.account.address]);
     assert.equal(stubIds.length, 1);
 
-    // Create and revoke a second invite
+    // Create and revoke a second invite + verify paginated read
     await vault.write.createPositionInvite(
       [
         'Design Lead',
@@ -494,7 +513,9 @@ void describe('SignetVault', async function () {
       { account: owner.account },
     );
     await vault.write.revokePositionInvite([1n], { account: owner.account });
-    const slot1 = await vault.read.getPositionSlot([1n]);
-    assert.equal(slot1.status, 2); // Revoked
+    const [page2, total2] = await vault.read.getPositionSlotsPage([1n, 1n]);
+    assert.equal(total2, 2n);
+    assert.equal(page2.length, 1);
+    assert.equal(page2[0].status, 2); // Revoked
   });
 });
