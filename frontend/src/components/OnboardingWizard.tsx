@@ -170,14 +170,13 @@ export function OnboardingWizard({
     <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--bg)] text-[var(--text)]">
       <div className="w-full max-w-lg panel p-6 sm:p-8 space-y-6">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-mono-num uppercase tracking-wider text-[var(--accent)]">
+          <span className="text-xs font-mono-num  text-[var(--accent)]">
             Step {step} of 3 · Signet Setup
           </span>
           <button
             type="button"
             onClick={onDisconnect}
-            className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
-          >
+            className="text-xs text-[var(--text-muted)] hover:text-[var(--text)]">
             Disconnect
           </button>
         </div>
@@ -252,7 +251,7 @@ export function OnboardingWizard({
                     className="hidden"
                   />
                 </label>
-                <p className="text-xs text-[var(--text-muted)]">Optional · PNG or JPG under 2 MB</p>
+                <p className="text-xs text-[var(--text-muted)]">PNG, JPG, or WebP (max 2 MB)</p>
               </div>
             </div>
 
@@ -331,7 +330,7 @@ export function OnboardingWizard({
                 Back
               </button>
               <button type="submit" disabled={saving} className="btn btn-primary">
-                {saving ? 'Creating workspace…' : 'Launch employer dashboard'}
+                {saving ? 'Creating workspace…' : 'Launch dashboard'}
               </button>
             </div>
           </form>
