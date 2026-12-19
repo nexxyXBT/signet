@@ -60,7 +60,7 @@ export function Shell({
                 Signet
               </div>
               <div className="text-xs font-mono-num text-[var(--text-muted)]">
-                BSC Testnet Vault
+                Confidential Vault
               </div>
             </div>
           </div>

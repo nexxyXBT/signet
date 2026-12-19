@@ -281,7 +281,7 @@ export function TreasuryView({
         userAddress: session.address,
       });
 
-      toast.loading('Submitting encrypted deposit to BSC Testnet…', { id: toastId });
+      toast.loading('Submitting encrypted deposit to SignetVault…', { id: toastId });
 
       const hash = await session.walletClient.writeContract({
         address: ADDRESSES.signetVault,
@@ -316,7 +316,7 @@ export function TreasuryView({
               Confidential Treasury Reserve
             </h2>
             <p className="text-sm text-[var(--text-muted)] max-w-[60ch]">
-              Encrypted payroll liquidity held by SignetVault on BSC Testnet. Sign an EIP-712 permit to reveal live reserve and burn figures locally.
+              Encrypted payroll liquidity held by SignetVault on BNB Chain. Sign an EIP-712 permit to reveal live reserve and burn figures locally.
             </p>
           </div>
           <button
@@ -421,7 +421,7 @@ export function TreasuryView({
             </h3>
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            Mints testnet USDC if needed and wraps it into confidential ERC-7984 cUSDC.
+            Wraps USDC into confidential ERC-7984 cUSDC for private payroll funding.
           </p>
           <div className="space-y-2">
             <label htmlFor="wrap-amount" className="block text-xs text-[var(--text-muted)]">

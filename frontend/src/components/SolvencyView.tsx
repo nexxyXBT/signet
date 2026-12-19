@@ -132,7 +132,7 @@ export function SolvencyView({ session }: SolvencyViewProps) {
       });
 
       await readClient.waitForTransactionReceipt({ hash });
-      toast.success('Runway proof requested on BSC Testnet', { id: toastId });
+      toast.success('Runway proof requested on-chain', { id: toastId });
       await loadProofs();
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Request failed', {

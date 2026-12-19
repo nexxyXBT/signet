@@ -211,7 +211,7 @@ export function MyPayView({
                 Confidential cUSDC Balance
               </h2>
               <p className="text-sm text-[var(--text-muted)]">
-                Your private ERC-7984 wallet balance on BSC Testnet.
+                Your private ERC-7984 wallet balance on BNB Chain.
               </p>
             </div>
             <button

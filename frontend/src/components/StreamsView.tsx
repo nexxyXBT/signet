@@ -233,7 +233,7 @@ export function StreamsView({ session, sealedAll }: StreamsViewProps) {
               Configure Confidential Salary Stream
             </h2>
             <p className="text-sm text-[var(--text-muted)] max-w-[60ch]">
-              Salary rate, tax withholding, cap, and active status are encrypted client-side before touching BSC Testnet.
+              Salary rate, tax withholding, cap, and active status are encrypted client-side before touching the chain.
             </p>
           </div>
           {session && (
@@ -367,7 +367,7 @@ export function StreamsView({ session, sealedAll }: StreamsViewProps) {
 
         {streams.length === 0 ? (
           <div className="well p-6 text-sm text-[var(--text-muted)]">
-            {loading ? 'Loading streams from BSC Testnet…' : 'No active streams found on SignetVault.'}
+            {loading ? 'Loading on-chain streams…' : 'No active streams found on SignetVault.'}
           </div>
         ) : (
           <div className="space-y-2.5">
