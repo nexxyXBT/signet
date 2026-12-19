@@ -66,8 +66,19 @@ interface DecryptedSlot {
 const DECIMALS = 6;
 const STATUS_LABELS = ['Pending', 'Claimed', 'Revoked'] as const;
 
+const PAY_PRESETS: { label: string; period: 'weekly' | 'monthly'; amount: number; microPerSec: string }[] = [
+  { label: '$250 / wk', period: 'weekly', amount: 250, microPerSec: String(Math.round((250 * 1_000_000) / (7 * 86400))) },
+  { label: '$750 / wk', period: 'weekly', amount: 750, microPerSec: String(Math.round((750 * 1_000_000) / (7 * 86400))) },
+  { label: '$3,000 / mo', period: 'monthly', amount: 3000, microPerSec: String(Math.round((3000 * 1_000_000) / (30 * 86400))) },
+  { label: '$6,000 / mo', period: 'monthly', amount: 6000, microPerSec: String(Math.round((6000 * 1_000_000) / (30 * 86400))) },
+];
+
 function shortAddr(addr: string) {
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+}
+
+function monthlyFromMicro(ratePerSec: bigint | number) {
+  return (Number(ratePerSec) * 30 * 86400) / 1e6;
 }
 
 function generateSecretHex(): Hex {
@@ -81,8 +92,10 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   const [positionTag, setPositionTag] = useState('');
   const [employee, setEmployee] = useState('');
   const [label, setLabel] = useState('');
-  const [rateMicro, setRateMicro] = useState('1000');
-  const [taxPercent, setTaxPercent] = useState(() => (defaultTaxPercent !== undefined ? String(defaultTaxPercent) : '20'));
+  const [rateMicro, setRateMicro] = useState(PAY_PRESETS[2].microPerSec);
+  const [taxPercent, setTaxPercent] = useState(() =>
+    defaultTaxPercent !== undefined ? String(defaultTaxPercent) : '20',
+  );
   const [maxCapUsdc, setMaxCapUsdc] = useState('10000');
   const [active, setActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -99,7 +112,13 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   const [decryptingAddr, setDecryptingAddr] = useState<string | null>(null);
   const [labels, setLabels] = useState<Record<string, string>>({});
 
-  const monthlyEstimate = ((Number(rateMicro) || 0) * 30 * 86400) / 1e6;
+  const monthlyEstimate = monthlyFromMicro(Number(rateMicro) || 0);
+
+  // Clear local decrypted state whenever the connected wallet changes
+  useEffect(() => {
+    setDecryptedSlots({});
+    setDecryptedMap({});
+  }, [session?.address]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -409,9 +428,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
       await readClient.waitForTransactionReceipt({ hash });
 
       if (label.trim()) {
-        const nextLabels = { ...labels, [employee.toLowerCase()]: label.trim() };
-        setLabels(nextLabels);
-        
+        setLabels((prev) => ({ ...prev, [employee.toLowerCase()]: label.trim() }));
       }
 
       toast.success(`Encrypted stream saved for ${shortAddr(employee)}`, { id: toastId });
@@ -424,41 +441,41 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   }
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={handleFormSubmit} className="panel p-6 space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
+    <div className="space-y-4 sm:space-y-6">
+      <form onSubmit={handleFormSubmit} className="panel p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <h2 className="text-base font-semibold text-[var(--text)]">
               {mode === 'invite'
-                ? 'Create Address-Blind Position Invite'
-                : 'Configure Direct Wallet Stream'}
+                ? 'Create address-blind position invite'
+                : 'Configure direct wallet stream'}
             </h2>
-            <p className="text-sm text-[var(--text-muted)] max-w-[62ch]">
+            <p className="text-sm text-[var(--text-muted)] max-w-[62ch] text-pretty">
               {mode === 'invite'
-                ? 'Set a role tag and encrypted salary terms. Share the one-time link so the employee binds their wallet privately—you never see or handle their address.'
+                ? 'Set a role tag and encrypted salary terms. Share the one-time link so the employee binds their wallet privately.'
                 : 'Salary rate, tax withholding, cap, and active status are encrypted client-side before touching the chain.'}
             </p>
           </div>
 
-          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface)] p-1">
+          <div className="inline-flex self-start rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--surface)] p-1 shrink-0">
             <button
               type="button"
               onClick={() => setMode('invite')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--radius-md)-2px)] transition-colors ${
+              className={`px-3 min-h-[38px] text-xs font-medium rounded-[calc(var(--radius-md)-2px)] cursor-pointer select-none whitespace-nowrap ${
                 mode === 'invite'
-                  ? 'bg-[var(--accent)] text-[#06101B]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--line)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)] border border-transparent'
               }`}
             >
-              Position Link
+              Position link
             </button>
             <button
               type="button"
               onClick={() => setMode('direct')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-[calc(var(--radius-md)-2px)] transition-colors ${
+              className={`px-3 min-h-[38px] text-xs font-medium rounded-[calc(var(--radius-md)-2px)] cursor-pointer select-none whitespace-nowrap ${
                 mode === 'direct'
-                  ? 'bg-[var(--accent)] text-[#06101B]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--line)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)] border border-transparent'
               }`}
             >
               Direct 0x
@@ -470,7 +487,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           {mode === 'invite' ? (
             <div className="space-y-1.5 md:col-span-2">
               <label htmlFor="pos-tag" className="block text-xs text-[var(--text-muted)]">
-                Position tag (visible on roster — replaces wallet address)
+                Position tag (visible on roster instead of wallet address)
               </label>
               <input
                 id="pos-tag"
@@ -478,14 +495,14 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                 maxLength={64}
                 value={positionTag}
                 onChange={(e) => setPositionTag(e.target.value)}
-                placeholder="e.g. Protocol Engineer, Design Lead, Security Researcher"
-                className="field w-full"
+                placeholder="Protocol Engineer, Design Lead"
+                className="field w-full min-h-[44px]"
               />
             </div>
           ) : (
             <>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label htmlFor="emp-address" className="block text-xs text-[var(--text-muted)]">
                     Employee address
                   </label>
@@ -493,9 +510,9 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                     <button
                       type="button"
                       onClick={() => setEmployee(session.address)}
-                      className="text-xs text-[var(--accent)] hover:underline inline-flex items-center gap-1"
+                      className="text-xs text-[var(--text)] hover:underline underline-offset-2 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <UserIcon className="h-3.5 w-3.5" />
+                      <UserIcon className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                       Use mine
                     </button>
                   )}
@@ -506,7 +523,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                   value={employee}
                   onChange={(e) => setEmployee(e.target.value.trim())}
                   placeholder="0x..."
-                  className="field font-mono-num w-full"
+                  className="field font-mono-num w-full min-h-[44px]"
                 />
               </div>
 
@@ -520,92 +537,116 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="Lead Cryptographer"
-                  className="field w-full"
+                  className="field w-full min-h-[44px]"
                 />
               </div>
             </>
           )}
 
-          <div className="space-y-1.5">
+          <div className="space-y-2 md:col-span-2">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
               <label htmlFor="emp-rate" className="text-[var(--text-muted)]">
-                Rate (micro-cUSDC per second)
+                Rate (micro-cUSDC / sec)
               </label>
-              <span className="font-mono-num text-[var(--text-muted)]">
-                ~{monthlyEstimate.toLocaleString(undefined, { maximumFractionDigits: 2 })} cUSDC / 30d
+              <span className="font-mono-num tabular-nums text-[var(--text)]">
+                ~{monthlyEstimate.toLocaleString(undefined, { maximumFractionDigits: 0 })} cUSDC / 30d
               </span>
             </div>
             <input
               id="emp-rate"
               type="number"
+              inputMode="numeric"
               min="1"
               step="1"
               value={rateMicro}
               onChange={(e) => setRateMicro(e.target.value)}
-              className="field font-mono-num w-full"
+              className="field font-mono-num tabular-nums w-full min-h-[44px]"
+            />
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {PAY_PRESETS.map((preset) => {
+                const selected = rateMicro === preset.microPerSec;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setRateMicro(preset.microPerSec)}
+                    className={`px-3 min-h-[40px] text-xs font-mono-num tabular-nums rounded-[var(--radius-md)] border whitespace-nowrap cursor-pointer select-none ${
+                      selected
+                        ? 'bg-[var(--surface-raised)] border-[var(--text-muted)] text-[var(--text)]'
+                        : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="emp-tax" className="block text-xs text-[var(--text-muted)]">
+              Tax withholding (%)
+            </label>
+            <input
+              id="emp-tax"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max="100"
+              step="0.5"
+              value={taxPercent}
+              onChange={(e) => setTaxPercent(e.target.value)}
+              className="field font-mono-num tabular-nums w-full min-h-[44px]"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label htmlFor="emp-tax" className="block text-xs text-[var(--text-muted)]">
-                Tax withholding (%)
-              </label>
-              <input
-                id="emp-tax"
-                type="number"
-                min="0"
-                max="100"
-                step="0.5"
-                value={taxPercent}
-                onChange={(e) => setTaxPercent(e.target.value)}
-                className="field font-mono-num w-full"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="emp-cap" className="block text-xs text-[var(--text-muted)]">
-                Max cap (cUSDC)
-              </label>
-              <input
-                id="emp-cap"
-                type="number"
-                min="1"
-                step="1"
-                value={maxCapUsdc}
-                onChange={(e) => setMaxCapUsdc(e.target.value)}
-                className="field font-mono-num w-full"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <label htmlFor="emp-cap" className="block text-xs text-[var(--text-muted)]">
+              Max cap (cUSDC)
+            </label>
+            <input
+              id="emp-cap"
+              type="number"
+              inputMode="decimal"
+              min="1"
+              step="1"
+              value={maxCapUsdc}
+              onChange={(e) => setMaxCapUsdc(e.target.value)}
+              className="field font-mono-num tabular-nums w-full min-h-[44px]"
+            />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-          <label className="inline-flex items-center gap-2.5 text-sm text-[var(--text-muted)] cursor-pointer min-h-[44px]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <label className="inline-flex items-center gap-2.5 text-sm text-[var(--text-muted)] cursor-pointer min-h-[44px] select-none">
             <input
               type="checkbox"
               checked={active}
               onChange={(e) => setActive(e.target.checked)}
-              className="accent-[#38BDF8] h-4 w-4 rounded"
+              className="accent-[var(--accent)] h-4 w-4 rounded shrink-0"
             />
             Start accruing immediately upon claim
           </label>
 
-          <button type="submit" disabled={submitting} className="btn btn-primary">
-            <StreamsIcon className="h-4 w-4" />
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn btn-primary min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer"
+          >
+            <StreamsIcon className="h-4 w-4 shrink-0" />
             {submitting
               ? 'Encrypting…'
               : mode === 'invite'
-              ? 'Generate one-time invite link'
+              ? 'Generate invite link'
               : 'Encrypt and set stream'}
           </button>
         </div>
 
         {generatedLink && (
-          <div className="well p-4 border border-[var(--accent)]/40 space-y-2.5">
+          <div className="well p-4 border border-[var(--line)] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--accent)]">
-                One-time invite link ready for {generatedLink.tag}
+              <span className="text-sm font-semibold text-[var(--text)]">
+                Invite link ready for {generatedLink.tag}
               </span>
               <button
                 type="button"
@@ -613,36 +654,36 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                   navigator.clipboard.writeText(generatedLink.url);
                   toast.success('Invite link copied to clipboard');
                 }}
-                className="btn btn-primary text-xs px-3 py-1.5 min-h-0"
+                className="btn btn-secondary min-h-[44px] px-3.5 text-xs whitespace-nowrap cursor-pointer"
               >
-                Copy Invite Link
+                Copy link
               </button>
             </div>
             <div className="text-xs font-mono-num text-[var(--text-muted)] break-all select-all">
               {generatedLink.url}
             </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Save or send this link now—the secret is never stored on-chain and cannot be recovered later.
+            <p className="text-xs text-[var(--text-muted)] text-pretty">
+              Save or send this link now. The secret is never stored on-chain and cannot be recovered later.
             </p>
           </div>
         )}
       </form>
 
-      <section className="panel p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="space-y-0.5">
+      <section className="panel p-4 sm:p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
             <h3 className="text-base font-semibold text-[var(--text)]">
-              Address-Blind Position Slots ({slots.length})
+              Address-blind position slots ({slots.length})
             </h3>
-            <p className="text-xs text-[var(--text-muted)]">
-              Indexed by role tag only—employee wallet addresses are never displayed here.
+            <p className="text-xs text-[var(--text-muted)] text-pretty">
+              Indexed by role tag only. Employee wallet addresses are never displayed here.
             </p>
           </div>
           <button
             type="button"
             onClick={loadData}
             disabled={loading}
-            className="btn btn-secondary px-3"
+            className="btn btn-secondary min-h-[44px] min-w-[44px] px-3 shrink-0 cursor-pointer"
             aria-label="Refresh position slots"
           >
             <RefreshIcon className="h-4 w-4 text-[var(--text-muted)]" />
@@ -650,13 +691,13 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         </div>
 
         {slots.length === 0 ? (
-          <div className="well p-6 text-sm text-[var(--text-muted)]">
+          <div className="well p-4 sm:p-6 text-sm text-[var(--text-muted)]">
             {loading
               ? 'Loading position slots…'
               : 'No position invites created yet. Generate one above to onboard an employee without asking for their wallet.'}
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {slots.map((slot) => {
               const key = slot.id.toString();
               const clear = !sealedAll ? decryptedSlots[key] : undefined;
@@ -664,74 +705,93 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
               const statusLabel = STATUS_LABELS[slot.status] ?? 'Unknown';
 
               return (
-                <div
-                  key={key}
-                  className="well p-4 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-sm font-semibold text-[var(--text)]">
-                        {slot.positionTag}
-                      </span>
-                      <span
-                        className={`font-mono-num text-xs px-2 py-0.5 rounded-full border ${
-                          slot.status === 1
-                            ? 'border-[var(--ok)]/40 text-[var(--ok)]'
-                            : slot.status === 0
-                            ? 'border-[var(--accent)]/40 text-[var(--accent)]'
-                            : 'border-[var(--line)] text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {statusLabel}
-                      </span>
+                <article key={key} className="well p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text)] truncate">
+                          {slot.positionTag}
+                        </span>
+                        <span
+                          className={`font-mono-num text-xs px-2 py-0.5 rounded-[var(--radius-md)] border ${
+                            slot.status === 1
+                              ? 'border-[var(--ok)]/40 text-[var(--ok)]'
+                              : 'border-[var(--line)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
+                        <span>Slot #{key}</span>
+                        <span>Wallet hidden</span>
+                        <span>{new Date(Number(slot.createdAt) * 1000).toLocaleDateString()}</span>
+                      </div>
                     </div>
-                    <div className="text-xs font-mono-num text-[var(--text-muted)]">
-                      Slot #{key} · Wallet hidden · Created{' '}
-                      {new Date(Number(slot.createdAt) * 1000).toLocaleDateString()}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono-num">
-                    <span className="inline-flex items-center gap-2 px-3 min-h-[40px] rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--line)] text-[var(--text)]">
-                      <LockIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {clear
-                        ? `${clear.ratePerSecond.toLocaleString()} µ/s (${clear.taxPct}% tax · cap ${clear.maxCap.toFixed(0)} · ${clear.isActive ? 'Active' : 'Paused'})`
-                        : 'Encrypted terms'}
-                    </span>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDecryptSlot(slot)}
-                      className="btn btn-secondary px-3"
-                    >
-                      <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {decryptingSlotId === key ? 'Decrypting…' : 'Decrypt'}
-                    </button>
-
-                    {slot.status === 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleRevokeSlot(slot)}
-                        className="btn btn-secondary px-3 text-rose-400"
+                        onClick={() => handleDecryptSlot(slot)}
+                        className="btn btn-secondary min-h-[44px] px-3 text-xs whitespace-nowrap cursor-pointer"
                       >
-                        Revoke
+                        <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
+                        {decryptingSlotId === key ? 'Decrypting…' : clear ? 'Re-decrypt' : 'Decrypt'}
                       </button>
-                    )}
 
-                    {slot.status === 1 && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleToggleSlotActive(slot, !(clear?.isActive ?? true))}
-                        className="btn btn-secondary px-3"
-                      >
-                        {clear?.isActive === false ? 'Resume' : 'Pause'}
-                      </button>
-                    )}
+                      {slot.status === 0 && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRevokeSlot(slot)}
+                          className="btn btn-secondary min-h-[44px] px-3 text-xs text-[var(--danger,#fb7185)] whitespace-nowrap cursor-pointer"
+                        >
+                          Revoke
+                        </button>
+                      )}
+
+                      {slot.status === 1 && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleToggleSlotActive(slot, !(clear?.isActive ?? true))}
+                          className="btn btn-secondary min-h-[44px] px-3 text-xs whitespace-nowrap cursor-pointer"
+                        >
+                          {clear?.isActive === false ? 'Resume' : 'Pause'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+
+                  {clear ? (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Rate / 30d</div>
+                        <div className="text-sm font-semibold text-[var(--text)] truncate">
+                          ~{monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Tax</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.taxPct}%
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Cap</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.maxCap.toFixed(0)}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--line)]">
+                      <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Rate, tax, and cap sealed on-chain</span>
+                    </div>
+                  )}
+                </article>
               );
             })}
           </div>
@@ -739,64 +799,80 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
       </section>
 
       {streams.length > 0 && (
-        <section className="panel p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-[var(--text)]">
-              Direct Wallet Streams ({streams.length})
-            </h3>
-          </div>
+        <section className="panel p-4 sm:p-6 space-y-4">
+          <h3 className="text-base font-semibold text-[var(--text)]">
+            Direct wallet streams ({streams.length})
+          </h3>
 
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {streams.map((s) => {
               const key = s.employee.toLowerCase();
               const clear = !sealedAll ? decryptedMap[key] : undefined;
               const isBusy = decryptingAddr === key;
 
               return (
-                <div
-                  key={s.employee}
-                  className="well p-4 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-sm font-semibold text-[var(--text)]">
-                        {labels[key] || shortAddr(s.employee)}
-                      </span>
-                      {clear && (
-                        <span
-                          className={`font-mono-num text-xs ${
-                            clear.isActive ? 'text-[var(--ok)]' : 'text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {clear.isActive ? 'Accruing' : 'Paused'}
+                <article key={s.employee} className="well p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text)] truncate">
+                          {labels[key] || shortAddr(s.employee)}
                         </span>
-                      )}
+                        {clear && (
+                          <span
+                            className={`font-mono-num text-xs ${
+                              clear.isActive ? 'text-[var(--ok)]' : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {clear.isActive ? 'Accruing' : 'Paused'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
+                        <span>{shortAddr(s.employee)}</span>
+                        <span>Updated {new Date(Number(s.updatedAt) * 1000).toLocaleDateString()}</span>
+                      </div>
                     </div>
-                    <div className="text-xs font-mono-num text-[var(--text-muted)]">
-                      {shortAddr(s.employee)} · Updated{' '}
-                      {new Date(Number(s.updatedAt) * 1000).toLocaleDateString()}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono-num">
-                    <span className="inline-flex items-center gap-2 px-3 min-h-[44px] rounded-[var(--radius-md)] bg-[var(--surface)] border border-[var(--line)] text-[var(--text)]">
-                      <LockIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {clear
-                        ? `${clear.ratePerSecond.toLocaleString()} µ/s (${clear.taxPct}% tax · cap ${clear.maxCap.toFixed(0)})`
-                        : 'Encrypted stream'}
-                    </span>
 
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleDecryptStream(s)}
-                      className="btn btn-secondary px-3"
+                      className="btn btn-secondary min-h-[44px] px-3 text-xs whitespace-nowrap cursor-pointer"
                     >
                       <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
-                      {isBusy ? 'Decrypting…' : 'Decrypt'}
+                      {isBusy ? 'Decrypting…' : clear ? 'Re-decrypt' : 'Decrypt'}
                     </button>
                   </div>
-                </div>
+
+                  {clear ? (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Rate / 30d</div>
+                        <div className="text-sm font-semibold text-[var(--text)] truncate">
+                          ~{monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Tax</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.taxPct}%
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs text-[var(--text-muted)]">Cap</div>
+                        <div className="text-sm text-[var(--text)] truncate">
+                          {clear.maxCap.toFixed(0)}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--line)]">
+                      <LockIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Stream terms sealed on-chain</span>
+                    </div>
+                  )}
+                </article>
               );
             })}
           </div>
