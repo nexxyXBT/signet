@@ -20,6 +20,7 @@ import {
 } from '../lib/contracts';
 import { decryptHandles, ZERO_HANDLE } from '../lib/decrypt';
 import { readClient, type SignetSession } from '../lib/signetClient';
+import { CipherReveal } from './CipherReveal';
 
 interface TreasuryViewProps {
   session: SignetSession | null;
@@ -377,17 +378,19 @@ export function TreasuryView({
           <div className="well p-3">
             <div className="text-xs text-[var(--text-muted)]">Total funded</div>
             <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)] truncate">
-              {showClear
-                ? `${decrypted.totalFunded.toFixed(2)} cUSDC`
-                : shortHandle(handles.totalFunded)}
+              <CipherReveal
+                revealed={showClear}
+                text={showClear ? `${decrypted.totalFunded.toFixed(2)} cUSDC` : shortHandle(handles.totalFunded)}
+              />
             </div>
           </div>
           <div className="well p-3">
             <div className="text-xs text-[var(--text-muted)]">Burn rate</div>
             <div className="mt-1 font-mono-num tabular-nums text-sm font-medium text-[var(--text)] truncate">
-              {showClear
-                ? `${decrypted.totalBurnRate.toLocaleString()} µ/s`
-                : shortHandle(handles.totalBurnRate)}
+              <CipherReveal
+                revealed={showClear}
+                text={showClear ? `${decrypted.totalBurnRate.toLocaleString()} µ/s` : shortHandle(handles.totalBurnRate)}
+              />
             </div>
           </div>
           <div className="well p-3">
