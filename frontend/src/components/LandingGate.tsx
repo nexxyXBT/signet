@@ -790,7 +790,7 @@ export function LandingGate({
           type="button"
           disabled={connecting}
           onClick={onConnect}
-          className="btn btn-secondary"
+          className="btn btn-secondary min-h-[44px] whitespace-nowrap cursor-pointer"
         >
           <KeyIcon className="h-4 w-4 text-[var(--text-muted)]" />
           {connecting ? 'Connecting…' : 'Connect wallet'}
@@ -838,7 +838,7 @@ export function LandingGate({
                 type="button"
                 disabled={connecting}
                 onClick={onConnect}
-                className="btn btn-primary px-6"
+                className="btn btn-primary px-6 min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer"
               >
                 <KeyIcon className="h-4 w-4" />
                 {connecting ? 'Connecting wallet…' : 'Connect wallet to enter'}
@@ -847,7 +847,7 @@ export function LandingGate({
               <button
                 type="button"
                 onClick={onEnterReadOnly}
-                className="btn btn-secondary px-5"
+                className="btn btn-secondary px-5 min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer"
               >
                 Enter read-only vault
               </button>
@@ -875,7 +875,7 @@ export function LandingGate({
         </section>
 
         {/* Live On-Chain Enclave Strip (Clip-Path Scan Wipe) */}
-        <div className="seq-strip well px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-num">
+        <div className="seq-strip well px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-num tabular-nums">
           <div className="flex items-center gap-2">
             <span className="text-[var(--text-muted)]">Reserve handle</span>
             <span className="text-[var(--text)]">{displayHandle}</span>
@@ -965,7 +965,7 @@ export function LandingGate({
             </div>
 
             <div
-              className="well p-4 font-mono-num text-xs space-y-2.5 cipher-readout"
+              className="well p-4 font-mono-num tabular-nums text-xs space-y-2.5 cipher-readout"
               data-swapping={swapping ? 'true' : 'false'}
             >
               <div className="flex items-center justify-between gap-2">
@@ -1014,17 +1014,17 @@ export function LandingGate({
         {/* Compact 3-Stage Architecture Bus */}
         <section
           aria-label="Signet protocol flow"
-          className="seq-console grid grid-cols-[auto_1fr_auto_1fr_auto] items-center gap-3 px-1 text-xs font-mono-num text-[var(--text-muted)]"
+          className="seq-console grid grid-cols-[auto_1fr_auto_1fr_auto] items-center gap-2 sm:gap-3 px-0.5 text-[11px] sm:text-xs font-mono-num text-[var(--text-muted)]"
         >
-          <div className="well px-3 py-2 text-[var(--text)]">Wrap cUSDC</div>
+          <div className="well px-2.5 sm:px-3 py-2 whitespace-nowrap text-[var(--text)]">Wrap cUSDC</div>
           <div className="bus-rail" aria-hidden="true">
             <div className="bus-pulse" />
           </div>
-          <div className="well px-3 py-2 text-[var(--text)]">Stream euint64</div>
+          <div className="well px-2.5 sm:px-3 py-2 whitespace-nowrap text-[var(--text)]">Stream euint64</div>
           <div className="bus-rail" aria-hidden="true">
             <div className="bus-pulse bus-pulse-delay" />
           </div>
-          <div className="well px-3 py-2 text-[var(--ok)]">Attest KMS</div>
+          <div className="well px-2.5 sm:px-3 py-2 whitespace-nowrap text-[var(--ok)]">Attest KMS</div>
         </section>
       </main>
 

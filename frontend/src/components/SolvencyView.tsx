@@ -62,7 +62,6 @@ export function SolvencyView({ session }: SolvencyViewProps) {
           functionName: 'nextRunwayProofId',
         })) as bigint;
       } catch {
-        // Fallback: probe Proof #0 directly if counter getter name differs
         const p0 = (await readClient.readContract({
           address: ADDRESSES.signetVault,
           abi: SIGNET_VAULT_ABI,
@@ -198,14 +197,14 @@ export function SolvencyView({ session }: SolvencyViewProps) {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="panel p-6 space-y-5">
+    <div className="space-y-4 sm:space-y-6">
+      <section className="panel p-4 sm:p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <h2 className="text-base font-semibold text-[var(--text)]">
-              Runway Solvency Attestation
+              Runway solvency attestation
             </h2>
-            <p className="text-sm text-[var(--text-muted)] max-w-[65ch]">
+            <p className="text-sm text-[var(--text-muted)] max-w-[65ch] text-pretty">
               Proves whether the encrypted treasury covers all active encrypted salary streams over the selected horizon. Only the KMS-signed boolean verdict is revealed.
             </p>
           </div>
@@ -213,15 +212,15 @@ export function SolvencyView({ session }: SolvencyViewProps) {
             type="button"
             onClick={loadProofs}
             disabled={loading}
-            className="btn btn-secondary px-3"
+            className="btn btn-secondary min-h-[44px] min-w-[44px] px-3 shrink-0 cursor-pointer"
             aria-label="Refresh proofs"
           >
             <RefreshIcon className="h-4 w-4 text-[var(--text-muted)]" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             {HORIZON_PRESETS.map((preset) => {
               const selected = horizonSeconds === preset.seconds;
               return (
@@ -229,9 +228,9 @@ export function SolvencyView({ session }: SolvencyViewProps) {
                   key={preset.label}
                   type="button"
                   onClick={() => setHorizonSeconds(preset.seconds)}
-                  className={`btn font-mono-num text-xs px-3 ${
+                  className={`btn font-mono-num tabular-nums text-xs min-h-[44px] px-3 whitespace-nowrap select-none cursor-pointer ${
                     selected
-                      ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--accent)]'
+                      ? 'bg-[var(--surface-raised)] text-[var(--text)] border border-[var(--text-muted)]'
                       : 'btn-secondary text-[var(--text-muted)]'
                   }`}
                 >
@@ -245,9 +244,9 @@ export function SolvencyView({ session }: SolvencyViewProps) {
             type="button"
             disabled={requesting}
             onClick={handleRequestProof}
-            className="btn btn-primary"
+            className="btn btn-primary min-h-[44px] w-full sm:w-auto whitespace-nowrap cursor-pointer"
           >
-            <ShieldIcon className="h-4 w-4" />
+            <ShieldIcon className="h-4 w-4 shrink-0" />
             {requesting
               ? 'Requesting proof…'
               : `Request ${formatHorizon(horizonSeconds)} proof`}
@@ -255,16 +254,16 @@ export function SolvencyView({ session }: SolvencyViewProps) {
         </div>
       </section>
 
-      <section className="panel p-6 space-y-4">
+      <section className="panel p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-base font-semibold text-[var(--text)]">
-            KMS Attestation Ledger ({proofs.length})
+          <h3 className="text-base font-semibold text-[var(--text)] truncate">
+            KMS attestation ledger ({proofs.length})
           </h3>
           <a
             href={`https://testnet.bscscan.com/address/${ADDRESSES.signetVault}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-mono-num text-[var(--text)] hover:text-[var(--accent)]"
+            className="inline-flex items-center gap-1.5 text-xs font-mono-num text-[var(--text)] hover:text-[var(--accent)] min-h-[32px] shrink-0 whitespace-nowrap"
           >
             SignetVault
             <ExternalIcon className="h-3.5 w-3.5" />
@@ -272,7 +271,7 @@ export function SolvencyView({ session }: SolvencyViewProps) {
         </div>
 
         {proofs.length === 0 ? (
-          <div className="well p-6 text-sm text-[var(--text-muted)]">
+          <div className="well p-4 sm:p-6 text-sm text-[var(--text-muted)]">
             {loading
               ? 'Loading on-chain KMS attestations…'
               : 'No runway proofs found on-chain yet.'}
@@ -286,47 +285,47 @@ export function SolvencyView({ session }: SolvencyViewProps) {
               const isBusy = finalizingId === idStr;
 
               return (
-                <div
+                <article
                   key={idStr}
                   className="well p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="font-mono-num text-sm font-semibold text-[var(--text)]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="font-mono-num tabular-nums text-sm font-semibold text-[var(--text)]">
                         Proof #{idStr}
                       </span>
-                      <span className="font-mono-num text-xs text-[var(--text-muted)]">
-                        Horizon: {formatHorizon(proof.horizonSeconds)}
+                      <span className="font-mono-num tabular-nums text-xs text-[var(--text-muted)]">
+                        Horizon {formatHorizon(proof.horizonSeconds)}
                       </span>
 
                       {isFinalized ? (
                         proof.verifiedSolvent ? (
                           <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-medium text-[var(--ok)]">
-                            <ShieldIcon className="h-4 w-4" />
+                            <ShieldIcon className="h-4 w-4 shrink-0" />
                             Verified solvent
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-medium text-[var(--danger)]">
-                            <AlertIcon className="h-4 w-4" />
+                            <AlertIcon className="h-4 w-4 shrink-0" />
                             Insolvent
                           </span>
                         )
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-medium text-[var(--accent)]">
-                          <ClockIcon className="h-4 w-4" />
+                        <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-medium text-[var(--text)]">
+                          <ClockIcon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
                           Pending KMS signature
                         </span>
                       )}
                     </div>
 
-                    <div className="font-mono-num text-xs text-[var(--text-muted)] truncate">
-                      Handle: {proof.solventHandle}
+                    <div className="font-mono-num tabular-nums text-xs text-[var(--text-muted)] truncate">
+                      Handle {proof.solventHandle}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono-num text-[var(--text-muted)]">
-                      <span>Requested: {formatTs(proof.requestedAt)}</span>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
+                      <span>Requested {formatTs(proof.requestedAt)}</span>
                       {isFinalized && (
-                        <span>Finalized: {formatTs(proof.finalizedAt)}</span>
+                        <span>Finalized {formatTs(proof.finalizedAt)}</span>
                       )}
                     </div>
                   </div>
@@ -336,13 +335,13 @@ export function SolvencyView({ session }: SolvencyViewProps) {
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleFinalizeProof(proof)}
-                      className="btn btn-primary shrink-0"
+                      className="btn btn-primary min-h-[44px] w-full md:w-auto shrink-0 whitespace-nowrap cursor-pointer"
                     >
-                      <ShieldIcon className="h-4 w-4" />
+                      <ShieldIcon className="h-4 w-4 shrink-0" />
                       {isBusy ? 'Verifying KMS…' : 'Validate KMS signature'}
                     </button>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>
