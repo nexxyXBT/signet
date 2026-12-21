@@ -47,18 +47,23 @@ export default function App() {
   );
 
   async function hydrateSession(next: SignetSession, silent = false) {
-    setSession(next);
     const existingProfile = await fetchProfile(next.address);
-    setProfile(existingProfile);
-
-    if (existingProfile?.onboarding_completed) {
-      const savedTab = typeof window !== 'undefined'
-        ? (window.sessionStorage.getItem('signet:active_tab') as NavTab | null)
+    const existingProject =
+      existingProfile?.onboarding_completed && existingProfile.role === 'employer'
+        ? await fetchProject(next.address)
         : null;
 
+    setSession(next);
+    setProfile(existingProfile);
+    setProject(existingProject);
+
+    if (existingProfile?.onboarding_completed) {
+      const savedTab =
+        typeof window !== 'undefined'
+          ? (window.sessionStorage.getItem('signet:active_tab') as NavTab | null)
+          : null;
+
       if (existingProfile.role === 'employer') {
-        const existingProject = await fetchProject(next.address);
-        setProject(existingProject);
         setActiveTab(pendingInvite ? 'mypay' : savedTab || 'treasury');
       } else {
         setActiveTab(savedTab === 'solvency' ? 'solvency' : 'mypay');
