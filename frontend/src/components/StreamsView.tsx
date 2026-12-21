@@ -31,7 +31,6 @@ interface OnChainStream {
   employee: Address;
   updatedAt: bigint;
   ratePerSecond: Hex;
-  taxBps: Hex;
   maxCap: Hex;
   totalClaimed: Hex;
   isActive: Hex;
@@ -39,7 +38,6 @@ interface OnChainStream {
 
 interface DecryptedStream {
   ratePerSecond: bigint;
-  taxPct: number;
   maxCap: number;
   totalClaimed: number;
   isActive: boolean;
@@ -52,32 +50,45 @@ interface PositionSlot {
   claimedAt: bigint;
   status: number;
   ratePerSecond: Hex;
-  taxBps: Hex;
   maxCap: Hex;
   isActive: Hex;
 }
 
 interface DecryptedSlot {
   ratePerSecond: bigint;
-  taxPct: number;
   maxCap: number;
   isActive: boolean;
 }
 
+interface PendingInviteTx {
+  mode: 'invite';
+  tag: string;
+  nextId: bigint;
+  secret: Hex;
+  secretHash: Hex;
+  handles: [Hex, Hex, Hex, Hex];
+  inputProof: Hex;
+}
+
+interface PendingDirectTx {
+  mode: 'direct';
+  employee: Address;
+  label: string;
+  handles: [Hex, Hex, Hex, Hex];
+  inputProof: Hex;
+}
+
+type PendingEncryptedTx = PendingInviteTx | PendingDirectTx;
+
 const DECIMALS = 6;
+const WEEK_SECONDS = 7 * 86_400;
+const MONTH_SECONDS = 30 * 86_400;
 const STATUS_LABELS = ['Pending', 'Claimed', 'Revoked'] as const;
 
 const ENCRYPT_STAGES: readonly EnclaveStage[] = [
-  { label: 'ZK-FHE proof', detail: 'Encrypting rate, tax, and cap locally in the FHE enclave…' },
-  { label: 'Wallet sign', detail: 'Confirm the transaction in your wallet extension…' },
-  { label: 'BSC finality', detail: 'Waiting for BNB Smart Chain testnet confirmation…' },
-];
-
-const PAY_PRESETS = [
-  { label: '$250 / wk', microPerSec: String(Math.round((250 * 1_000_000) / (7 * 86400))) },
-  { label: '$750 / wk', microPerSec: String(Math.round((750 * 1_000_000) / (7 * 86400))) },
-  { label: '$3,000 / mo', microPerSec: String(Math.round((3000 * 1_000_000) / (30 * 86400))) },
-  { label: '$6,000 / mo', microPerSec: String(Math.round((6000 * 1_000_000) / (30 * 86400))) },
+  { label: 'ZK-FHE proof', detail: 'Encrypting salary terms locally…' },
+  { label: 'Wallet sign', detail: 'Confirm the transaction in your wallet.' },
+  { label: 'BSC finality', detail: 'Waiting for BNB Chain confirmation…' },
 ];
 
 function shortAddr(addr: string) {
@@ -85,7 +96,7 @@ function shortAddr(addr: string) {
 }
 
 function monthlyFromMicro(ratePerSec: bigint | number) {
-  return (Number(ratePerSec) * 30 * 86400) / 1e6;
+  return (Number(ratePerSec) * MONTH_SECONDS) / 1e6;
 }
 
 function generateSecretHex(): Hex {
@@ -94,19 +105,18 @@ function generateSecretHex(): Hex {
   return toHex(bytes);
 }
 
-export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsViewProps) {
+export function StreamsView({ session, sealedAll }: StreamsViewProps) {
   const [mode, setMode] = useState<'invite' | 'direct'>('invite');
   const [positionTag, setPositionTag] = useState('');
   const [employee, setEmployee] = useState('');
   const [label, setLabel] = useState('');
-  const [rateMicro, setRateMicro] = useState(PAY_PRESETS[2].microPerSec);
-  const [taxPercent, setTaxPercent] = useState(() =>
-    defaultTaxPercent !== undefined ? String(defaultTaxPercent) : '20',
-  );
+  const [salaryAmount, setSalaryAmount] = useState('3000');
+  const [payPeriod, setPayPeriod] = useState<'week' | 'month'>('month');
   const [maxCapUsdc, setMaxCapUsdc] = useState('10000');
   const [active, setActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitStage, setSubmitStage] = useState(0);
+  const [pendingTx, setPendingTx] = useState<PendingEncryptedTx | null>(null);
 
   const [generatedLink, setGeneratedLink] = useState<{ tag: string; url: string } | null>(null);
   const [slots, setSlots] = useState<PositionSlot[]>([]);
@@ -120,10 +130,14 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   const [decryptingAddr, setDecryptingAddr] = useState<string | null>(null);
   const [labels, setLabels] = useState<Record<string, string>>({});
 
-  const monthlyGross = monthlyFromMicro(Number(rateMicro) || 0);
-  const taxRatio = Math.min(100, Math.max(0, Number(taxPercent) || 0)) / 100;
-  const monthlyTax = monthlyGross * taxRatio;
-  const monthlyNet = monthlyGross - monthlyTax;
+  const numericSalary = Math.max(0, Number(salaryAmount) || 0);
+  const periodSeconds = payPeriod === 'week' ? WEEK_SECONDS : MONTH_SECONDS;
+  const rateMicroPerSec =
+    numericSalary > 0 ? Math.max(1, Math.round((numericSalary * 1_000_000) / periodSeconds)) : 0;
+
+  const equivalentLabel = payPeriod === 'week' ? 'Est. per month (30d)' : 'Est. per week (7d)';
+  const equivalentAmount =
+    payPeriod === 'week' ? (numericSalary / 7) * 30 : (numericSalary / 30) * 7;
 
   useEffect(() => {
     setDecryptedSlots({});
@@ -156,7 +170,6 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           claimedAt: BigInt(s.claimedAt),
           status: Number(s.status),
           ratePerSecond: s.ratePerSecond as Hex,
-          taxBps: s.taxBps as Hex,
           maxCap: s.maxCap as Hex,
           isActive: s.isActive as Hex,
         })),
@@ -174,7 +187,6 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
             employee: emp,
             updatedAt: BigInt(s.updatedAt),
             ratePerSecond: s.ratePerSecond as Hex,
-            taxBps: s.taxBps as Hex,
             maxCap: s.maxCap as Hex,
             totalClaimed: s.totalClaimed as Hex,
             isActive: s.isActive as Hex,
@@ -204,7 +216,6 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
     try {
       const clear = await decryptHandles(session, [
         { handle: slot.ratePerSecond, contractAddress: ADDRESSES.signetVault },
-        { handle: slot.taxBps, contractAddress: ADDRESSES.signetVault },
         { handle: slot.maxCap, contractAddress: ADDRESSES.signetVault },
         { handle: slot.isActive, contractAddress: ADDRESSES.signetVault },
       ]);
@@ -212,12 +223,11 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         ...prev,
         [key]: {
           ratePerSecond: clear[slot.ratePerSecond] ?? 0n,
-          taxPct: Number(clear[slot.taxBps] ?? 0n) / 100,
           maxCap: Number(formatUnits(clear[slot.maxCap] ?? 0n, DECIMALS)),
           isActive: (clear[slot.isActive] ?? 0n) !== 0n,
         },
       }));
-      toast.success('Position terms decrypted locally', { id: toastId });
+      toast.success('Position terms decrypted', { id: toastId });
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Decryption failed', { id: toastId });
     } finally {
@@ -232,7 +242,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
     }
     const key = slot.id.toString();
     setSlotActionId(key);
-    const toastId = toast.loading(`Revoking ${slot.positionTag} invite…`);
+    const toastId = toast.loading(`Revoking ${slot.positionTag}…`);
     try {
       const hash = await session.walletClient.writeContract({
         address: ADDRESSES.signetVault,
@@ -259,7 +269,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
     }
     const key = slot.id.toString();
     setSlotActionId(key);
-    const toastId = toast.loading(nextActive ? 'Resuming position stream…' : 'Pausing position stream…');
+    const toastId = toast.loading(nextActive ? 'Resuming stream…' : 'Pausing stream…');
     try {
       const enc = await session.sdk.encrypt({
         values: [{ type: 'ebool', value: nextActive }],
@@ -275,7 +285,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         chain: session.walletClient.chain,
       });
       await readClient.waitForTransactionReceipt({ hash });
-      toast.success(nextActive ? 'Position stream resumed' : 'Position stream paused', { id: toastId });
+      toast.success(nextActive ? 'Stream resumed' : 'Stream paused', { id: toastId });
       await loadData();
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Update failed', { id: toastId });
@@ -291,11 +301,10 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
     }
     const key = s.employee.toLowerCase();
     setDecryptingAddr(key);
-    const toastId = toast.loading(`Decrypting stream for ${shortAddr(s.employee)}…`);
+    const toastId = toast.loading(`Decrypting ${shortAddr(s.employee)}…`);
     try {
       const clear = await decryptHandles(session, [
         { handle: s.ratePerSecond, contractAddress: ADDRESSES.signetVault },
-        { handle: s.taxBps, contractAddress: ADDRESSES.signetVault },
         { handle: s.maxCap, contractAddress: ADDRESSES.signetVault },
         { handle: s.totalClaimed, contractAddress: ADDRESSES.signetVault },
         { handle: s.isActive, contractAddress: ADDRESSES.signetVault },
@@ -305,17 +314,85 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         ...prev,
         [key]: {
           ratePerSecond: clear[s.ratePerSecond] ?? 0n,
-          taxPct: Number(clear[s.taxBps] ?? 0n) / 100,
           maxCap: Number(formatUnits(clear[s.maxCap] ?? 0n, DECIMALS)),
           totalClaimed: Number(formatUnits(clear[s.totalClaimed] ?? 0n, DECIMALS)),
           isActive: (clear[s.isActive] ?? 0n) !== 0n,
         },
       }));
-      toast.success('Stream parameters decrypted locally', { id: toastId });
+      toast.success('Stream decrypted', { id: toastId });
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Decryption failed', { id: toastId });
     } finally {
       setDecryptingAddr(null);
+    }
+  }
+
+  async function broadcastPendingTx(tx: PendingEncryptedTx) {
+    if (!session) {
+      toast.error('Connect your wallet first');
+      return;
+    }
+    setSubmitting(true);
+    setSubmitStage(1);
+    const toastId = toast.loading('Confirm transaction in wallet…');
+    try {
+      const hash =
+        tx.mode === 'invite'
+          ? await session.walletClient.writeContract({
+              address: ADDRESSES.signetVault,
+              abi: SIGNET_VAULT_ABI,
+              functionName: 'createPositionInvite',
+              args: [
+                tx.tag,
+                tx.secretHash,
+                tx.handles[0],
+                tx.handles[1],
+                tx.handles[2],
+                tx.handles[3],
+                tx.inputProof,
+              ],
+              account: session.address,
+              chain: session.walletClient.chain,
+            })
+          : await session.walletClient.writeContract({
+              address: ADDRESSES.signetVault,
+              abi: SIGNET_VAULT_ABI,
+              functionName: 'setStream',
+              args: [
+                tx.employee,
+                tx.handles[0],
+                tx.handles[1],
+                tx.handles[2],
+                tx.handles[3],
+                tx.inputProof,
+              ],
+              account: session.address,
+              chain: session.walletClient.chain,
+            });
+
+      setSubmitStage(2);
+      toast.loading('Confirming on BNB Chain…', { id: toastId });
+      await readClient.waitForTransactionReceipt({ hash });
+
+      if (tx.mode === 'invite') {
+        const inviteUrl = `${window.location.origin}/#invite=${tx.nextId.toString()}&secret=${tx.secret}`;
+        setGeneratedLink({ tag: tx.tag, url: inviteUrl });
+        setPositionTag('');
+        toast.success(`Invite created for "${tx.tag}"`, { id: toastId });
+      } else {
+        if (tx.label) {
+          setLabels((prev) => ({ ...prev, [tx.employee.toLowerCase()]: tx.label }));
+        }
+        toast.success(`Stream saved for ${shortAddr(tx.employee)}`, { id: toastId });
+      }
+
+      setPendingTx(null);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err?.shortMessage || err?.message || 'Transaction failed', { id: toastId });
+    } finally {
+      setSubmitting(false);
+      setSubmitStage(0);
     }
   }
 
@@ -326,10 +403,14 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
       return;
     }
 
-    const rateBig = BigInt(Math.max(0, Math.floor(Number(rateMicro) || 0)));
-    const taxBps = BigInt(
-      Math.min(10_000, Math.max(0, Math.round((Number(taxPercent) || 0) * 100))),
-    );
+    if (rateMicroPerSec <= 0) {
+      toast.error('Enter a salary amount greater than 0');
+      return;
+    }
+
+    const rateBig = BigInt(rateMicroPerSec);
+    // Deployed SignetVault V1 expects taxBps; send 0n so 100% streams directly to the recipient.
+    const taxBps = 0n;
     const capBig = parseUnits(maxCapUsdc || '0', DECIMALS);
 
     if (mode === 'invite') {
@@ -341,7 +422,8 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
 
       setSubmitting(true);
       setSubmitStage(0);
-      const toastId = toast.loading('Generating FHE ciphertext & ZK proof…');
+      setPendingTx(null);
+      const toastId = toast.loading('Encrypting salary terms…');
       try {
         const secret = generateSecretHex();
         const secretHash = keccak256(secret);
@@ -364,40 +446,25 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           }),
         ]);
 
-        setSubmitStage(1);
-        toast.loading('Confirm invite transaction in wallet…', { id: toastId });
-
-        const hash = await session.walletClient.writeContract({
-          address: ADDRESSES.signetVault,
-          abi: SIGNET_VAULT_ABI,
-          functionName: 'createPositionInvite',
-          args: [
-            tag,
-            secretHash,
+        const prepared: PendingInviteTx = {
+          mode: 'invite',
+          tag,
+          nextId,
+          secret,
+          secretHash,
+          handles: [
             enc.encryptedValues[0] as Hex,
             enc.encryptedValues[1] as Hex,
             enc.encryptedValues[2] as Hex,
             enc.encryptedValues[3] as Hex,
-            enc.inputProof as Hex,
           ],
-          account: session.address,
-          chain: session.walletClient.chain,
-        });
-
-        setSubmitStage(2);
-        toast.loading('Confirming on BNB Chain…', { id: toastId });
-        await readClient.waitForTransactionReceipt({ hash });
-
-        const inviteUrl = `${window.location.origin}/#invite=${nextId.toString()}&secret=${secret}`;
-        setGeneratedLink({ tag, url: inviteUrl });
-        setPositionTag('');
-        toast.success(`Position invite created for "${tag}"`, { id: toastId });
-        await loadData();
+          inputProof: enc.inputProof as Hex,
+        };
+        setPendingTx(prepared);
+        toast.dismiss(toastId);
+        await broadcastPendingTx(prepared);
       } catch (err: any) {
-        toast.error(err?.shortMessage || err?.message || 'createPositionInvite failed', {
-          id: toastId,
-        });
-      } finally {
+        toast.error(err?.shortMessage || err?.message || 'Encryption failed', { id: toastId });
         setSubmitting(false);
         setSubmitStage(0);
       }
@@ -405,13 +472,14 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
     }
 
     if (!isAddress(employee)) {
-      toast.error('Enter a valid 0x employee address');
+      toast.error('Enter a valid 0x address');
       return;
     }
 
     setSubmitting(true);
     setSubmitStage(0);
-    const toastId = toast.loading('Generating FHE ciphertext & ZK proof…');
+    setPendingTx(null);
+    const toastId = toast.loading('Encrypting salary terms…');
     try {
       const enc = await session.sdk.encrypt({
         values: [
@@ -424,38 +492,23 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         userAddress: session.address,
       });
 
-      setSubmitStage(1);
-      toast.loading('Confirm stream transaction in wallet…', { id: toastId });
-
-      const hash = await session.walletClient.writeContract({
-        address: ADDRESSES.signetVault,
-        abi: SIGNET_VAULT_ABI,
-        functionName: 'setStream',
-        args: [
-          employee as Address,
+      const prepared: PendingDirectTx = {
+        mode: 'direct',
+        employee: employee as Address,
+        label: label.trim(),
+        handles: [
           enc.encryptedValues[0] as Hex,
           enc.encryptedValues[1] as Hex,
           enc.encryptedValues[2] as Hex,
           enc.encryptedValues[3] as Hex,
-          enc.inputProof as Hex,
         ],
-        account: session.address,
-        chain: session.walletClient.chain,
-      });
-
-      setSubmitStage(2);
-      toast.loading('Confirming on BNB Chain…', { id: toastId });
-      await readClient.waitForTransactionReceipt({ hash });
-
-      if (label.trim()) {
-        setLabels((prev) => ({ ...prev, [employee.toLowerCase()]: label.trim() }));
-      }
-
-      toast.success(`Encrypted stream saved for ${shortAddr(employee)}`, { id: toastId });
-      await loadData();
+        inputProof: enc.inputProof as Hex,
+      };
+      setPendingTx(prepared);
+      toast.dismiss(toastId);
+      await broadcastPendingTx(prepared);
     } catch (err: any) {
-      toast.error(err?.shortMessage || err?.message || 'setStream failed', { id: toastId });
-    } finally {
+      toast.error(err?.shortMessage || err?.message || 'Encryption failed', { id: toastId });
       setSubmitting(false);
       setSubmitStage(0);
     }
@@ -464,19 +517,10 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
   return (
     <div className="space-y-4 sm:space-y-6">
       <form onSubmit={handleFormSubmit} className="panel p-4 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <h2 className="text-base font-semibold text-[var(--text)]">
-              {mode === 'invite'
-                ? 'Create address-blind position invite'
-                : 'Configure direct wallet stream'}
-            </h2>
-            <p className="text-sm text-[var(--text-muted)] max-w-[62ch] text-pretty">
-              {mode === 'invite'
-                ? 'Set a role tag and encrypted salary terms. Share the one-time link so the employee binds their wallet privately.'
-                : 'Salary rate, tax withholding, cap, and active status are encrypted client-side before touching the chain.'}
-            </p>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            {mode === 'invite' ? 'New position invite' : 'Direct wallet stream'}
+          </h2>
 
           <div className="seg-track-2 w-full sm:w-56 shrink-0" role="tablist" aria-label="Onboarding mode">
             <div
@@ -510,7 +554,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           {mode === 'invite' ? (
             <div className="space-y-1.5 md:col-span-2">
               <label htmlFor="pos-tag" className="block text-xs text-[var(--text-muted)]">
-                Position tag (visible on roster instead of wallet address)
+                Position tag
               </label>
               <input
                 id="pos-tag"
@@ -518,7 +562,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                 maxLength={64}
                 value={positionTag}
                 onChange={(e) => setPositionTag(e.target.value)}
-                placeholder="Protocol Engineer, Design Lead"
+                placeholder="Protocol Engineer"
                 className="field w-full min-h-[44px]"
               />
             </div>
@@ -552,7 +596,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
 
               <div className="space-y-1.5">
                 <label htmlFor="emp-role" className="block text-xs text-[var(--text-muted)]">
-                  Role label (stored locally)
+                  Role label
                 </label>
                 <input
                   id="emp-role"
@@ -566,64 +610,57 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
             </>
           )}
 
-          <div className="space-y-2 md:col-span-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
-              <label htmlFor="emp-rate" className="text-[var(--text-muted)]">
-                Rate (micro-cUSDC / sec)
+          <div className="space-y-1.5 md:col-span-2">
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <label htmlFor="emp-salary" className="text-[var(--text-muted)]">
+                Salary (cUSDC)
               </label>
               <span className="font-mono-num tabular-nums text-[var(--text-muted)]">
-                {Number(rateMicro || 0).toLocaleString()} µcUSDC/s
+                {rateMicroPerSec.toLocaleString()} µ/s
               </span>
             </div>
-            <input
-              id="emp-rate"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              step="1"
-              value={rateMicro}
-              onChange={(e) => setRateMicro(e.target.value)}
-              className="field font-mono-num tabular-nums w-full min-h-[44px]"
-            />
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-0.5">
-              {PAY_PRESETS.map((preset) => {
-                const selected = rateMicro === preset.microPerSec;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setRateMicro(preset.microPerSec)}
-                    className={`px-3 min-h-[40px] text-xs font-mono-num tabular-nums rounded-[var(--radius-md)] border whitespace-nowrap cursor-pointer select-none transition-colors ${
-                      selected
-                        ? 'bg-[var(--surface-raised)] border-[var(--text-muted)] text-[var(--text)]'
-                        : 'bg-[var(--bg)] border-[var(--line)] text-[var(--text-muted)] hover:text-[var(--text)]'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="emp-salary"
+                type="number"
+                inputMode="decimal"
+                min="1"
+                step="any"
+                value={salaryAmount}
+                onChange={(e) => setSalaryAmount(e.target.value)}
+                placeholder="3000"
+                className="field font-mono-num tabular-nums flex-1 min-w-0 min-h-[44px]"
+              />
+              <div className="seg-track-2 w-full sm:w-52 shrink-0" role="tablist" aria-label="Pay period">
+                <div
+                  className="seg-pill-2"
+                  style={{ transform: `translateX(${payPeriod === 'week' ? 0 : 100}%)` }}
+                />
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={payPeriod === 'week'}
+                  data-active={payPeriod === 'week'}
+                  onClick={() => setPayPeriod('week')}
+                  className="seg-btn min-h-[40px]"
+                >
+                  Per week
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={payPeriod === 'month'}
+                  data-active={payPeriod === 'month'}
+                  onClick={() => setPayPeriod('month')}
+                  className="seg-btn min-h-[40px]"
+                >
+                  Per month
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="emp-tax" className="block text-xs text-[var(--text-muted)]">
-              Tax withholding (%)
-            </label>
-            <input
-              id="emp-tax"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              max="100"
-              step="0.5"
-              value={taxPercent}
-              onChange={(e) => setTaxPercent(e.target.value)}
-              className="field font-mono-num tabular-nums w-full min-h-[44px]"
-            />
-          </div>
-
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 md:col-span-2">
             <label htmlFor="emp-cap" className="block text-xs text-[var(--text-muted)]">
               Max cap (cUSDC)
             </label>
@@ -640,34 +677,41 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           </div>
         </div>
 
-        {/* Live Compensation Preview Ledger */}
-        <div className="well p-3.5 grid grid-cols-3 gap-3 font-mono-num tabular-nums">
+        {/* Live Salary Equivalence Summary */}
+        <div className="well p-3.5 grid grid-cols-2 gap-3 font-mono-num tabular-nums">
           <div className="min-w-0">
-            <div className="text-xs text-[var(--text-muted)]">Gross / 30d</div>
+            <div className="text-xs text-[var(--text-muted)]">
+              {payPeriod === 'week' ? 'Per week' : 'Per month'}
+            </div>
             <div className="text-sm sm:text-base font-semibold text-[var(--text)] truncate">
-              ${monthlyGross.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              ${numericSalary.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </div>
           </div>
           <div className="min-w-0">
-            <div className="text-xs text-[var(--text-muted)]">Net / 30d</div>
+            <div className="text-xs text-[var(--text-muted)]">{equivalentLabel}</div>
             <div className="text-sm sm:text-base font-semibold text-[var(--ok)] truncate">
-              ${monthlyNet.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs text-[var(--text-muted)]">Tax / 30d</div>
-            <div className="text-sm sm:text-base text-[var(--text-muted)] truncate">
-              ${monthlyTax.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              ~${equivalentAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
             </div>
           </div>
         </div>
 
         {submitting && (
-          <EnclaveStepper
-            stages={ENCRYPT_STAGES}
-            activeIndex={submitStage}
-            title={mode === 'invite' ? 'Encrypting position invite' : 'Encrypting salary stream'}
-          />
+          <div className="space-y-2">
+            <EnclaveStepper
+              stages={ENCRYPT_STAGES}
+              activeIndex={submitStage}
+              title={mode === 'invite' ? 'Encrypting position invite' : 'Encrypting salary stream'}
+            />
+            {pendingTx && submitStage === 1 && (
+              <button
+                type="button"
+                onClick={() => broadcastPendingTx(pendingTx)}
+                className="btn btn-secondary min-h-[44px] w-full text-xs cursor-pointer"
+              >
+                Wallet prompt didn't open? Tap to sign now
+              </button>
+            )}
+          </div>
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -678,7 +722,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
               onChange={(e) => setActive(e.target.checked)}
               className="accent-[var(--accent)] h-4 w-4 rounded shrink-0"
             />
-            Start accruing immediately upon claim
+            Start accruing immediately
           </label>
 
           <button
@@ -688,10 +732,14 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           >
             <StreamsIcon className="h-4 w-4 shrink-0" />
             {submitting
-              ? 'Encrypting…'
+              ? submitStage === 0
+                ? 'Encrypting…'
+                : submitStage === 1
+                ? 'Waiting for wallet…'
+                : 'Confirming…'
               : mode === 'invite'
               ? 'Generate invite link'
-              : 'Encrypt and set stream'}
+              : 'Set encrypted stream'}
           </button>
         </div>
 
@@ -699,13 +747,13 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
           <div className="well p-4 border border-[var(--line)] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--text)]">
-                Invite link ready for {generatedLink.tag}
+                Invite link for {generatedLink.tag}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   navigator.clipboard.writeText(generatedLink.url);
-                  toast.success('Invite link copied to clipboard');
+                  toast.success('Invite link copied');
                 }}
                 className="btn btn-secondary min-h-[44px] px-3.5 text-xs whitespace-nowrap cursor-pointer"
               >
@@ -715,23 +763,15 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
             <div className="text-xs font-mono-num text-[var(--text-muted)] break-all select-all">
               {generatedLink.url}
             </div>
-            <p className="text-xs text-[var(--text-muted)] text-pretty">
-              Save or send this link now. The secret is never stored on-chain and cannot be recovered later.
-            </p>
           </div>
         )}
       </form>
 
       <section className="panel p-4 sm:p-6 space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <h3 className="text-base font-semibold text-[var(--text)]">
-              Address-blind position slots ({slots.length})
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] text-pretty">
-              Indexed by role tag only. Employee wallet addresses are never displayed here.
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-[var(--text)]">
+            Position slots ({slots.length})
+          </h3>
           <button
             type="button"
             onClick={loadData}
@@ -744,10 +784,8 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
         </div>
 
         {slots.length === 0 ? (
-          <div className="well p-4 sm:p-6 text-sm text-[var(--text-muted)]">
-            {loading
-              ? 'Loading position slots…'
-              : 'No position invites created yet. Generate one above to onboard an employee without asking for their wallet.'}
+          <div className="well p-4 text-sm text-[var(--text-muted)]">
+            {loading ? 'Loading slots…' : 'No position invites yet.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -777,7 +815,6 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
                         <span>Slot #{key}</span>
-                        <span>Wallet hidden</span>
                         <span>{new Date(Number(slot.createdAt) * 1000).toLocaleDateString()}</span>
                       </div>
                     </div>
@@ -818,30 +855,24 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                   </div>
 
                   {clear ? (
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
+                    <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--text-muted)]">Rate / 30d</div>
                         <div className="text-sm font-semibold text-[var(--text)] truncate">
-                          ~{monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs text-[var(--text-muted)]">Tax</div>
-                        <div className="text-sm text-[var(--text)] truncate">
-                          {clear.taxPct}%
+                          ~${monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </div>
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--text-muted)]">Cap</div>
                         <div className="text-sm text-[var(--text)] truncate">
-                          {clear.maxCap.toFixed(0)}
+                          {clear.maxCap.toFixed(0)} cUSDC
                         </div>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--line)]">
                       <LockIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>Rate, tax, and cap sealed on-chain</span>
+                      <span>Terms sealed on-chain</span>
                     </div>
                   )}
                 </article>
@@ -854,7 +885,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
       {streams.length > 0 && (
         <section className="panel p-4 sm:p-6 space-y-4">
           <h3 className="text-base font-semibold text-[var(--text)]">
-            Direct wallet streams ({streams.length})
+            Direct streams ({streams.length})
           </h3>
 
           <div className="space-y-3">
@@ -883,7 +914,7 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs font-mono-num tabular-nums text-[var(--text-muted)]">
                         <span>{shortAddr(s.employee)}</span>
-                        <span>Updated {new Date(Number(s.updatedAt) * 1000).toLocaleDateString()}</span>
+                        <span>{new Date(Number(s.updatedAt) * 1000).toLocaleDateString()}</span>
                       </div>
                     </div>
 
@@ -899,30 +930,24 @@ export function StreamsView({ session, sealedAll, defaultTaxPercent }: StreamsVi
                   </div>
 
                   {clear ? (
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
+                    <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--line)] font-mono-num tabular-nums">
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--text-muted)]">Rate / 30d</div>
                         <div className="text-sm font-semibold text-[var(--text)] truncate">
-                          ~{monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs text-[var(--text-muted)]">Tax</div>
-                        <div className="text-sm text-[var(--text)] truncate">
-                          {clear.taxPct}%
+                          ~${monthlyFromMicro(clear.ratePerSecond).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </div>
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs text-[var(--text-muted)]">Cap</div>
                         <div className="text-sm text-[var(--text)] truncate">
-                          {clear.maxCap.toFixed(0)}
+                          {clear.maxCap.toFixed(0)} cUSDC
                         </div>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] pt-2 border-t border-[var(--line)]">
                       <LockIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>Stream terms sealed on-chain</span>
+                      <span>Terms sealed on-chain</span>
                     </div>
                   )}
                 </article>
