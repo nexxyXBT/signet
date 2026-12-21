@@ -41,6 +41,8 @@ export interface DiscoveredWallet {
 }
 
 const PUBLICNODE_BSC_TESTNET_RPC = 'https://bsc-testnet-rpc.publicnode.com';
+const AUTOCONNECT_KEY = 'signet:autoconnect';
+const LAST_WALLET_KEY = 'signet:last_wallet';
 
 export const readClient = createPublicClient({
   chain: viemBscTestnet,
@@ -102,7 +104,7 @@ export function getAvailableWallets(): DiscoveredWallet[] {
         : p.isMetaMask
         ? 'MetaMask'
         : `Wallet ${idx + 1}`;
-      fallbacks.push({ id: `injected-${idx}`, name, rdns: '', provider: p });
+      fallbacks.push({ id: `injected-${idx}`, name, rdns: name.toLowerCase(), provider: p });
     });
     return fallbacks;
   }
@@ -115,21 +117,23 @@ export function getAvailableWallets(): DiscoveredWallet[] {
     window.trustwallet;
 
   if (single) {
-    fallbacks.push({ id: 'injected-default', name: 'Browser Wallet', rdns: '', provider: single });
+    fallbacks.push({ id: 'injected-default', name: 'Browser Wallet', rdns: 'injected', provider: single });
   }
 
   return fallbacks;
 }
 
-async function resolveProvider(selectedProvider?: any): Promise<any> {
-  if (selectedProvider) return selectedProvider;
+async function resolveWallet(selectedProvider?: any): Promise<{ provider: any; key: string }> {
+  if (selectedProvider) {
+    const match = getAvailableWallets().find((w) => w.provider === selectedProvider);
+    return { provider: selectedProvider, key: match?.rdns || match?.name || '' };
+  }
 
   let wallets = getAvailableWallets();
 
-  // Mises extensions can announce ~100-250ms after tap/load
   if (wallets.length === 0 && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('eip6963:requestProvider'));
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 300));
     wallets = getAvailableWallets();
   }
 
@@ -137,14 +141,15 @@ async function resolveProvider(selectedProvider?: any): Promise<any> {
     throw new Error('No EVM wallet detected. Open in a wallet browser or enable an EVM extension.');
   }
 
-  // Prefer Rabby / MetaMask / OKX if multiple extensions are installed
+  const lastKey = typeof window !== 'undefined' ? window.localStorage.getItem(LAST_WALLET_KEY) : null;
   const preferred =
+    (lastKey && wallets.find((w) => w.rdns === lastKey || w.name === lastKey)) ||
     wallets.find((w) => /rabby/i.test(w.rdns) || /rabby/i.test(w.name)) ||
     wallets.find((w) => /metamask/i.test(w.rdns) || /metamask/i.test(w.name)) ||
     wallets.find((w) => /okx/i.test(w.rdns) || /okx/i.test(w.name)) ||
     wallets[0];
 
-  return preferred.provider;
+  return { provider: preferred.provider, key: preferred.rdns || preferred.name };
 }
 
 function getErrCode(err: any): number | string | undefined {
@@ -157,8 +162,33 @@ function formatErr(step: string, err: any): Error {
   return new Error(code !== undefined ? `[${step}] (${code}) ${msg}` : `[${step}] ${msg}`);
 }
 
+function buildSession(address: Address, provider: any): SignetSession {
+  const walletClient = createWalletClient({
+    account: address,
+    chain: viemBscTestnet,
+    transport: custom(provider),
+  });
+
+  const sdk = new ZamaSDK(
+    createConfig({
+      chains: [fheBscTestnet],
+      walletClient,
+      publicClient: readClient,
+      storage: new MemoryStorage(),
+      relayers: { [fheBscTestnet.id]: web() },
+    }),
+  );
+
+  return { address, publicClient: readClient, walletClient, sdk };
+}
+
+export function clearAutoConnect(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(AUTOCONNECT_KEY);
+}
+
 export async function ensureBscTestnet(explicitProvider?: any): Promise<void> {
-  const provider = await resolveProvider(explicitProvider);
+  const { provider } = await resolveWallet(explicitProvider);
   const chainHex = `0x${BSC_TESTNET_CHAIN_ID.toString(16)}`;
 
   try {
@@ -208,7 +238,7 @@ export async function ensureBscTestnet(explicitProvider?: any): Promise<void> {
 }
 
 export async function connectSignet(selectedProvider?: any): Promise<SignetSession> {
-  const provider = await resolveProvider(selectedProvider);
+  const { provider, key } = await resolveWallet(selectedProvider);
 
   let accounts: Address[];
   try {
@@ -222,26 +252,29 @@ export async function connectSignet(selectedProvider?: any): Promise<SignetSessi
 
   await ensureBscTestnet(provider);
 
-  const walletClient = createWalletClient({
-    account: address,
-    chain: viemBscTestnet,
-    transport: custom(provider),
-  });
-
-  let sdk: ZamaSDK;
   try {
-    sdk = new ZamaSDK(
-      createConfig({
-        chains: [fheBscTestnet],
-        walletClient,
-        publicClient: readClient,
-        storage: new MemoryStorage(),
-        relayers: { [fheBscTestnet.id]: web() },
-      }),
-    );
+    const session = buildSession(address, provider);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(AUTOCONNECT_KEY, '1');
+      if (key) window.localStorage.setItem(LAST_WALLET_KEY, key);
+    }
+    return session;
   } catch (err: any) {
     throw formatErr('fhe-sdk', err);
   }
+}
 
-  return { address, publicClient: readClient, walletClient, sdk };
+export async function tryReconnectSignet(): Promise<SignetSession | null> {
+  if (typeof window === 'undefined') return null;
+  if (window.localStorage.getItem(AUTOCONNECT_KEY) !== '1') return null;
+
+  try {
+    const { provider } = await resolveWallet();
+    const accounts = (await provider.request({ method: 'eth_accounts' })) as Address[];
+    const address = accounts?.[0];
+    if (!address) return null;
+    return buildSession(address, provider);
+  } catch {
+    return null;
+  }
 }

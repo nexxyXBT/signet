@@ -8,7 +8,7 @@ import { TreasuryView } from './components/TreasuryView';
 import { StreamsView } from './components/StreamsView';
 import { MyPayView, type PendingInvite } from './components/MyPayView';
 import { SolvencyView } from './components/SolvencyView';
-import { connectSignet, type SignetSession } from './lib/signetClient';
+import { clearAutoConnect, connectSignet, tryReconnectSignet, type SignetSession } from './lib/signetClient';
 import {
   fetchProfile,
   fetchProject,
@@ -42,6 +42,64 @@ export default function App() {
   const [connecting, setConnecting] = useState(false);
   const [sealedAll, setSealedAll] = useState(true);
 
+  const [restoring, setRestoring] = useState(
+    () => typeof window !== 'undefined' && window.localStorage.getItem('signet:autoconnect') === '1',
+  );
+
+  async function hydrateSession(next: SignetSession, silent = false) {
+    setSession(next);
+    const existingProfile = await fetchProfile(next.address);
+    setProfile(existingProfile);
+
+    if (existingProfile?.onboarding_completed) {
+      const savedTab = typeof window !== 'undefined'
+        ? (window.sessionStorage.getItem('signet:active_tab') as NavTab | null)
+        : null;
+
+      if (existingProfile.role === 'employer') {
+        const existingProject = await fetchProject(next.address);
+        setProject(existingProject);
+        setActiveTab(pendingInvite ? 'mypay' : savedTab || 'treasury');
+      } else {
+        setActiveTab(savedTab === 'solvency' ? 'solvency' : 'mypay');
+      }
+      setEnteredApp(true);
+      if (!silent) toast.success(`Welcome back, ${existingProfile.display_name}`);
+    } else {
+      setEnteredApp(false);
+      if (!silent) toast('Complete your profile setup to enter');
+    }
+  }
+
+  useEffect(() => {
+    if (enteredApp) {
+      try {
+        window.sessionStorage.setItem('signet:active_tab', activeTab);
+      } catch {
+        // ignore
+      }
+    }
+  }, [activeTab, enteredApp]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function restore() {
+      if (!restoring) return;
+      try {
+        const next = await tryReconnectSignet();
+        if (!cancelled && next) {
+          await hydrateSession(next, true);
+        }
+      } finally {
+        if (!cancelled) setRestoring(false);
+      }
+    }
+    restore();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (initialInvite) {
       toast('Position invite detected — connect your wallet to set up your profile');
@@ -61,25 +119,7 @@ export default function App() {
     setConnecting(true);
     try {
       const next = await connectSignet();
-      setSession(next);
-
-      const existingProfile = await fetchProfile(next.address);
-      setProfile(existingProfile);
-
-      if (existingProfile?.onboarding_completed) {
-        if (existingProfile.role === 'employer') {
-          const existingProject = await fetchProject(next.address);
-          setProject(existingProject);
-          setActiveTab(pendingInvite ? 'mypay' : 'treasury');
-        } else {
-          setActiveTab('mypay');
-        }
-        setEnteredApp(true);
-        toast.success(`Welcome back, ${existingProfile.display_name}`);
-      } else {
-        setEnteredApp(false);
-        toast('Complete your profile setup to enter');
-      }
+      await hydrateSession(next, false);
     } catch (err: any) {
       toast.error(err?.shortMessage || err?.message || 'Wallet connection failed');
     } finally {
@@ -96,6 +136,12 @@ export default function App() {
   }
 
   function handleDisconnect() {
+    clearAutoConnect();
+    try {
+      window.sessionStorage.removeItem('signet:active_tab');
+    } catch {
+      // ignore
+    }
     setSession(null);
     setProfile(null);
     setProject(null);
@@ -120,7 +166,11 @@ export default function App() {
         }}
       />
 
-      {needsOnboarding && session ? (
+      {restoring ? (
+        <div className="min-h-dvh bg-[var(--bg)] text-[var(--text-muted)] flex items-center justify-center font-mono-num text-xs">
+          Restoring encrypted session…
+        </div>
+      ) : needsOnboarding && session ? (
         <OnboardingWizard
           session={session}
           initialInvite={pendingInvite}
